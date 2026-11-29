@@ -54,7 +54,7 @@ async def extract_text_with_ai(image: 'Image.Image') -> str:
             img_str = base64.b64encode(buffered.getvalue()).decode('utf-8')
             
             response = await client.chat.completions.create(
-                model="meta/llama-3.2-11b-vision-instruct",
+                model=settings.NVIDIA_VISION_MODEL,
                 messages=[
                     {
                         "role": "user",

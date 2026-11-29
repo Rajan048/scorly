@@ -6,7 +6,7 @@ import { BookOpen, Loader2, ArrowLeft } from 'lucide-react'
 export default function Login() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [role, setRole] = useState('teacher')
+  const [role, setRole] = useState('admin')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const { login } = useAuth()
@@ -18,7 +18,9 @@ export default function Login() {
     setLoading(true)
     try {
       await login(email, password, role)
-      navigate(role === 'admin' ? '/admin' : '/teacher')
+      const stored = localStorage.getItem('user')
+      const targetRole = stored ? (JSON.parse(stored).role || role) : role
+      navigate(targetRole === 'admin' ? '/admin' : '/teacher')
     } catch (err: any) {
       setError(err.response?.data?.detail || 'Login failed')
     } finally {

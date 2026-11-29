@@ -35,7 +35,7 @@ Question: {question_text}
             base_url="https://integrate.api.nvidia.com/v1"
         )
         response = await client.chat.completions.create(
-            model="meta/llama-3.1-70b-instruct",
+            model=settings.NVIDIA_MODEL,
             messages=[{"role": "user", "content": prompt}]
         )
         return response.choices[0].message.content.strip()

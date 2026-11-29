@@ -140,14 +140,12 @@ async def clear_demo_data():
     await Question.find_all().delete()
     await QuestionPaper.find_all().delete()
     await Subject.find_all().delete()
+    await Teacher.find_all().delete()
     # Remove demo teachers (not the original test teacher)
     demo_emails = [t["email"] for t in TEACHERS]
     for email in demo_emails:
         user = await User.find_one(User.email == email)
         if user:
-            teacher = await Teacher.find_one(Teacher.user_id == user.id)
-            if teacher:
-                await teacher.delete()
             await user.delete()
     print("Cleared existing demo data.")
 

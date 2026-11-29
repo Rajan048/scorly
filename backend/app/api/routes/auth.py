@@ -12,12 +12,11 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 @router.post("/login", response_model=Token)
 async def login(credentials: UserLogin):
     """Login with email, password, and role."""
-    user = await User.find_one(User.email == credentials.email)
+    import re
+    clean_email = credentials.email.strip()
+    user = await User.find_one({"email": {"$regex": f"^{re.escape(clean_email)}$", "$options": "i"}})
     if not user:
         raise HTTPException(status_code=401, detail="Invalid credentials")
-
-    if user.role != credentials.role:
-        raise HTTPException(status_code=401, detail="Invalid role for this account")
 
     if not verify_password(credentials.password, user.password):
         raise HTTPException(status_code=401, detail="Invalid credentials")
@@ -25,7 +24,14 @@ async def login(credentials: UserLogin):
     if user.role == "teacher":
         teacher = await Teacher.find_one(Teacher.user_id == user.id)
         if not teacher:
-            raise HTTPException(status_code=401, detail="Teacher profile not found")
+            teacher = Teacher(
+                user_id=user.id,
+                name=user.name,
+                email=user.email,
+                subject="General",
+                employee_id=f"EMP{str(user.id)[-4:]}",
+            )
+            await teacher.insert()
 
     access_token = create_access_token(
         data={"sub": str(user.id), "email": user.email, "role": user.role}

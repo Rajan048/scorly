@@ -33,8 +33,8 @@ export default function Layout({ children }: LayoutProps) {
 
   return (
     <div className="min-h-screen flex bg-slate-50">
-      <aside className="w-64 bg-white border-r border-slate-200 flex flex-col shadow-sm">
-        <div className="p-6 border-b border-slate-100 flex items-center gap-2.5">
+      <aside className="fixed inset-y-0 left-0 w-64 bg-white border-r border-slate-200 flex flex-col shadow-sm z-30">
+        <div className="p-6 border-b border-slate-100 flex items-center gap-2.5 shrink-0">
           <img src="/logo.jpg" alt="Scorely Logo" className="w-8 h-8 rounded-lg object-cover shadow-sm" />
           <div>
             <h1 className="font-display font-bold text-slate-900 leading-none">Scorely</h1>
@@ -44,7 +44,7 @@ export default function Layout({ children }: LayoutProps) {
           </div>
         </div>
 
-        <nav className="flex-1 p-4 space-y-1">
+        <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
           {isAdmin ? (
             <>
               <Link to="/admin" className={getLinkClass('/admin')}>
@@ -82,7 +82,7 @@ export default function Layout({ children }: LayoutProps) {
           )}
         </nav>
 
-        <div className="p-4 border-t border-slate-100">
+        <div className="p-4 border-t border-slate-100 shrink-0">
           <button
             onClick={handleLogout}
             className="flex items-center gap-3 px-4 py-2.5 w-full rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600 text-sm font-medium transition"
@@ -93,7 +93,7 @@ export default function Layout({ children }: LayoutProps) {
         </div>
       </aside>
 
-      <main className="flex-1 overflow-auto">
+      <main className="flex-1 ml-64 min-w-0">
         <div className="p-8 max-w-7xl mx-auto">{children}</div>
       </main>
     </div>

@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     OPENAI_API_KEY: str = ""
     GEMINI_API_KEY: str = ""
     NVIDIA_API_KEY: str = ""
+    NVIDIA_MODEL: str = "nvidia/nemotron-3.5-lightning-30b-a3b"
+    NVIDIA_VISION_MODEL: str = "nvidia/nemotron-3.5-super-vl-120b-a12b"
     AI_PROVIDER: str = "openai"  # openai, gemini, or nvidia
     EVALUATION_MODE: str = "medium"  # lenient, medium, strict
     
