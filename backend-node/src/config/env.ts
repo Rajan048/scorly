@@ -89,6 +89,30 @@ const EnvironmentSchema = z.object({
     }
   }),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+  MAX_UPLOAD_FILE_SIZE_BYTES: z.coerce.number().int().min(1024).max(50 * 1024 * 1024).default(10 * 1024 * 1024),
+  CLOUDINARY_CLOUD_NAME: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().trim().min(1).optional(),
+  ),
+  CLOUDINARY_API_KEY: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().trim().min(1).optional(),
+  ),
+  CLOUDINARY_API_SECRET: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().trim().min(1).optional(),
+  ),
+  CLOUDINARY_UPLOAD_FOLDER: z.string().trim().min(1).max(120).default('scorely/answer-sheets'),
+  FASTAPI_INTERNAL_URL: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().trim().url().optional(),
+  ),
+  INTERNAL_SERVICE_SECRET: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().trim().min(32).optional(),
+  ),
+  EVALUATION_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1000).max(300000).default(120000),
+  EVALUATION_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
 });
 
 export type AppConfig = {
@@ -102,6 +126,15 @@ export type AppConfig = {
   jwtAccessTokenTtlSeconds: number;
   corsOrigins: string[];
   logLevel: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent';
+  maxUploadFileSizeBytes: number;
+  cloudinaryCloudName: string | undefined;
+  cloudinaryApiKey: string | undefined;
+  cloudinaryApiSecret: string | undefined;
+  cloudinaryUploadFolder: string;
+  fastapiInternalUrl: string | undefined;
+  internalServiceSecret: string | undefined;
+  evaluationRequestTimeoutMs: number;
+  evaluationMaxRetries: number;
 };
 
 export function parseEnvironment(source: Record<string, string | undefined>): AppConfig {
@@ -125,6 +158,15 @@ export function parseEnvironment(source: Record<string, string | undefined>): Ap
     jwtAccessTokenTtlSeconds: parsed.data.JWT_ACCESS_TOKEN_TTL_SECONDS,
     corsOrigins: parsed.data.CORS_ORIGINS,
     logLevel: parsed.data.LOG_LEVEL,
+    maxUploadFileSizeBytes: parsed.data.MAX_UPLOAD_FILE_SIZE_BYTES,
+    cloudinaryCloudName: parsed.data.CLOUDINARY_CLOUD_NAME,
+    cloudinaryApiKey: parsed.data.CLOUDINARY_API_KEY,
+    cloudinaryApiSecret: parsed.data.CLOUDINARY_API_SECRET,
+    cloudinaryUploadFolder: parsed.data.CLOUDINARY_UPLOAD_FOLDER,
+    fastapiInternalUrl: parsed.data.FASTAPI_INTERNAL_URL,
+    internalServiceSecret: parsed.data.INTERNAL_SERVICE_SECRET,
+    evaluationRequestTimeoutMs: parsed.data.EVALUATION_REQUEST_TIMEOUT_MS,
+    evaluationMaxRetries: parsed.data.EVALUATION_MAX_RETRIES,
   };
 }
 

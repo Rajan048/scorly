@@ -58,6 +58,10 @@ class Settings(BaseSettings):
     # OTP
     OTP_EXPIRE_MINUTES: int = 10
     OTP_LENGTH: int = 6
+
+    # Internal Service Integration (Node.js -> FastAPI)
+    INTERNAL_SERVICE_SECRET: str = ""
+    CLOUDINARY_DOWNLOAD_HOST: str = "res.cloudinary.com"
     
     @field_validator("CORS_ALLOWED_ORIGINS")
     @classmethod

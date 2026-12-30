@@ -130,6 +130,7 @@ function toQuestion(doc: HydratedDocument<QuestionFields>): QuestionRecord {
     type: doc.type,
     marks: doc.marks,
     expectedAnswer: doc.expectedAnswer ?? null,
+    options: doc.options ?? [],
     order: doc.order,
     createdBy: doc.createdBy.toString(),
     createdAt: doc.createdAt,
@@ -161,8 +162,8 @@ function examQuery(id: string, scope: AcademicScope, forWrite = false) {
   return { _id: oid(id), ...baseTenant(scope), ...examVisibility(scope, forWrite) };
 }
 
-function addSession<T extends { session(session: ClientSession): T }>(query: T, session: ClientSession): T {
-  return query.session(session);
+function roundMarks(value: number): number {
+  return Math.round(value * 100) / 100;
 }
 
 export class MongooseAcademicRepository implements AcademicRepository {
@@ -176,12 +177,17 @@ export class MongooseAcademicRepository implements AcademicRepository {
     if (!isValidId(institutionId)) return null;
     const values: Record<string, unknown> = { ...update };
     if (update.slug !== undefined) values.slug = update.slug.trim().toLowerCase();
-    const doc = await InstitutionModel.findOneAndUpdate(
-      { _id: oid(institutionId) },
-      { $set: values },
-      { new: true, runValidators: true },
-    ).exec();
-    return doc ? toInstitution(doc) : null;
+    try {
+      const doc = await InstitutionModel.findOneAndUpdate(
+        { _id: oid(institutionId) },
+        { $set: values },
+        { new: true, runValidators: true },
+      ).exec();
+      return doc ? toInstitution(doc) : null;
+    } catch (error) {
+      if (isDuplicateKeyError(error)) throw duplicateWriteFailure();
+      throw error;
+    }
   }
 
   async listSubjects(scope: AcademicScope): Promise<SubjectRecord[]> {
@@ -324,7 +330,7 @@ export class MongooseAcademicRepository implements AcademicRepository {
       const removed = await ExamModel.deleteOne({
         _id: exam._id,
         ...baseTenant(scope),
-        createdBy: scope.role === 'teacher' ? oid(scope.actorId) : undefined,
+        ...(scope.role === 'teacher' ? { createdBy: oid(scope.actorId) } : {}),
         paperCount: 0,
       }, { session }).exec();
       if (removed.deletedCount !== 1) return 'referenced';
@@ -404,13 +410,13 @@ export class MongooseAcademicRepository implements AcademicRepository {
       return await mongoose.connection.transaction(async (session) => {
         const current = await QuestionPaperModel.findOne(paperQuery(id, scope, true)).session(session).exec();
         if (!current) return null;
-        if (input.title !== undefined && current.status !== 'draft') {
+        if ((input.title !== undefined || input.maxMarks !== undefined) && current.status !== 'draft') {
           throw new AppError(409, 'PAPER_PUBLISHED', 'Unpublish the question paper before editing it');
         }
         const nextMax = input.maxMarks ?? current.maxMarks;
-        if (current.totalQuestionMarks > nextMax) throw marksLimitFailure();
+        if (roundMarks(current.totalQuestionMarks) > roundMarks(nextMax)) throw marksLimitFailure();
         const nextStatus = input.status ?? current.status;
-        if (nextStatus === 'published' && current.totalQuestionMarks !== nextMax) {
+        if (nextStatus === 'published' && roundMarks(current.totalQuestionMarks) !== roundMarks(nextMax)) {
           throw new AppError(409, 'PAPER_MARKS_INCOMPLETE', 'Question marks must equal maxMarks before publishing');
         }
 
@@ -468,10 +474,11 @@ export class MongooseAcademicRepository implements AcademicRepository {
 
   async listQuestions(questionPaperId: string, scope: AcademicScope): Promise<QuestionRecord[]> {
     if (!isValidId(questionPaperId)) return [];
+    const paper = await QuestionPaperModel.findOne(paperQuery(questionPaperId, scope, false)).select('_id').exec();
+    if (!paper) return [];
     const docs = await QuestionModel.find({
-      questionPaperId: oid(questionPaperId),
+      questionPaperId: paper._id,
       ...baseTenant(scope),
-      ...questionOwner(scope),
     }).sort({ order: 1 }).exec();
     return docs.map(toQuestion);
   }
@@ -483,17 +490,16 @@ export class MongooseAcademicRepository implements AcademicRepository {
     forWrite = false,
   ): Promise<QuestionRecord | null> {
     if (!isValidId(questionPaperId) || !isValidId(questionId)) return null;
-    const filter = {
-      _id: oid(questionId),
-      questionPaperId: oid(questionPaperId),
-      ...baseTenant(scope),
-      ...questionOwner(scope),
-    };
-    const question = await QuestionModel.findOne(filter).exec();
-    if (!question) return null;
     const paper = await QuestionPaperModel.findOne(paperQuery(questionPaperId, scope, forWrite)).select('_id').exec();
     if (!paper) return null;
-    return toQuestion(question);
+    const filter = {
+      _id: oid(questionId),
+      questionPaperId: paper._id,
+      ...baseTenant(scope),
+      ...(forWrite ? questionOwner(scope) : {}),
+    };
+    const question = await QuestionModel.findOne(filter).exec();
+    return question ? toQuestion(question) : null;
   }
 
   async createQuestion(
@@ -506,6 +512,8 @@ export class MongooseAcademicRepository implements AcademicRepository {
       return await mongoose.connection.transaction(async (session) => {
         const paper = await QuestionPaperModel.findOne(paperQuery(questionPaperId, scope, true)).session(session).exec();
         if (!paper) throw invalidRelationship();
+        const nextTotalMarks = roundMarks(paper.totalQuestionMarks + input.marks);
+        if (nextTotalMarks > roundMarks(paper.maxMarks)) throw marksLimitFailure();
         const paperUpdate = await QuestionPaperModel.updateOne({
           _id: paper._id,
           ...baseTenant(scope),
@@ -513,10 +521,12 @@ export class MongooseAcademicRepository implements AcademicRepository {
           totalQuestionMarks: paper.totalQuestionMarks,
           questionCount: paper.questionCount,
           __v: paper.__v,
-          $expr: { $lte: [{ $add: ['$totalQuestionMarks', input.marks] }, '$maxMarks'] },
           ...(scope.role === 'teacher' ? { createdBy: oid(scope.actorId) } : {}),
-        }, { $inc: { totalQuestionMarks: input.marks, questionCount: 1, __v: 1 } }, { session }).exec();
-        if (paperUpdate.modifiedCount !== 1) throw marksLimitFailure();
+        }, {
+          $set: { totalQuestionMarks: nextTotalMarks },
+          $inc: { questionCount: 1, __v: 1 },
+        }, { session }).exec();
+        if (paperUpdate.modifiedCount !== 1) throw transactionConflict();
 
         const [created] = await QuestionModel.create([{
           institutionId: oid(scope.institutionId),
@@ -525,6 +535,7 @@ export class MongooseAcademicRepository implements AcademicRepository {
           type: input.type,
           marks: input.marks,
           expectedAnswer: input.expectedAnswer?.trim() || null,
+          options: input.options ?? [],
           order: input.order,
           createdBy: oid(scope.actorId),
         }], { session });
@@ -557,9 +568,15 @@ export class MongooseAcademicRepository implements AcademicRepository {
         const current = await QuestionModel.findOne(questionFilter).session(session).exec();
         if (!current) return null;
 
+        const nextType = input.type ?? current.type;
+        const nextOptions = input.options ?? current.options;
+        if (nextType === 'multiple_choice' && nextOptions.length < 2) {
+          throw new AppError(400, 'VALIDATION_ERROR', 'Multiple-choice questions require at least two options');
+        }
+
         const nextMarks = input.marks ?? current.marks;
-        const delta = nextMarks - current.marks;
-        if (paper.totalQuestionMarks + delta > paper.maxMarks) throw marksLimitFailure();
+        const nextTotalMarks = roundMarks(paper.totalQuestionMarks - current.marks + nextMarks);
+        if (nextTotalMarks > roundMarks(paper.maxMarks)) throw marksLimitFailure();
         const paperUpdate = await QuestionPaperModel.updateOne({
           _id: paper._id,
           ...baseTenant(scope),
@@ -567,7 +584,10 @@ export class MongooseAcademicRepository implements AcademicRepository {
           totalQuestionMarks: paper.totalQuestionMarks,
           __v: paper.__v,
           ...(scope.role === 'teacher' ? { createdBy: oid(scope.actorId) } : {}),
-        }, { $inc: { totalQuestionMarks: delta, __v: 1 } }, { session }).exec();
+        }, {
+          $set: { totalQuestionMarks: nextTotalMarks },
+          $inc: { __v: 1 },
+        }, { session }).exec();
         if (paperUpdate.modifiedCount !== 1) throw transactionConflict();
 
         const values: Record<string, unknown> = { ...input };
@@ -604,17 +624,19 @@ export class MongooseAcademicRepository implements AcademicRepository {
       };
       const question = await QuestionModel.findOne(filter).session(session).exec();
       if (!question) return 'missing';
+      const nextTotalMarks = roundMarks(paper.totalQuestionMarks - question.marks);
       const paperUpdate = await QuestionPaperModel.updateOne({
         _id: paper._id,
         ...baseTenant(scope),
         status: 'draft',
-        totalQuestionMarks: paper.totalQuestionMarks,
-        questionCount: paper.questionCount,
+        totalQuestionMarks: { $eq: paper.totalQuestionMarks, $gte: question.marks },
+        questionCount: { $eq: paper.questionCount, $gt: 0 },
         __v: paper.__v,
-        totalQuestionMarks: { $gte: question.marks },
-        questionCount: { $gt: 0 },
         ...(scope.role === 'teacher' ? { createdBy: oid(scope.actorId) } : {}),
-      }, { $inc: { totalQuestionMarks: -question.marks, questionCount: -1, __v: 1 } }, { session }).exec();
+      }, {
+        $set: { totalQuestionMarks: nextTotalMarks },
+        $inc: { questionCount: -1, __v: 1 },
+      }, { session }).exec();
       if (paperUpdate.modifiedCount !== 1) throw transactionConflict();
       const removed = await QuestionModel.deleteOne(filter, { session }).exec();
       return removed.deletedCount === 1 ? 'deleted' : 'conflict';

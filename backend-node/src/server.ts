@@ -1,11 +1,26 @@
+import { CloudinaryStorageProvider } from './answer-sheets/cloudinary-storage.js';
 import { createApp } from './app.js';
 import { config } from './config/env.js';
 import { closeDatabase, connectDatabase } from './db/mongoose.js';
+import {
+  EvaluationService,
+  FastApiEvaluationClient,
+  MongooseEvaluationRepository,
+} from './evaluations/index.js';
 import { logger } from './lib/logger.js';
 
 async function startServer(): Promise<void> {
   await connectDatabase();
-  const app = createApp();
+  const evaluationService = new EvaluationService(
+    new MongooseEvaluationRepository(),
+    new CloudinaryStorageProvider(),
+    new FastApiEvaluationClient(),
+  );
+  const app = createApp({ evaluationService });
+  void evaluationService.recoverInterruptedJobs().catch((error: unknown) => {
+    const errorType = error instanceof Error ? error.name : 'UnknownError';
+    logger.error({ errorType }, 'Failed to recover interrupted evaluation jobs');
+  });
   const server = app.listen(config.port, () => {
     logger.info({ port: config.port }, 'Scorely Node API listening');
   });
