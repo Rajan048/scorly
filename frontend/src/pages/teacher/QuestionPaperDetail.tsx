@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { api } from '../../services/api'
+import { useToast } from '../../context/ToastContext'
 import { ChevronLeft, Loader2, Edit2, Save, X } from 'lucide-react'
 
 interface Question {
@@ -21,9 +22,11 @@ interface QuestionPaper {
 }
 
 export default function QuestionPaperDetail() {
+  const { showSuccess, showError } = useToast()
   const { id } = useParams()
   const [paper, setPaper] = useState<QuestionPaper | null>(null)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
   const [isEditing, setIsEditing] = useState(false)
   const [editedQuestions, setEditedQuestions] = useState<Question[]>([])
   const [saving, setSaving] = useState(false)
@@ -33,11 +36,16 @@ export default function QuestionPaperDetail() {
   }, [id])
 
   const loadPaper = async (paperId: string) => {
+    setLoading(true)
+    setLoadError('')
     try {
       const res = await api.get(`/api/teacher/question-papers/${paperId}`)
       setPaper(res.data)
-    } catch {
+    } catch (err: any) {
       setPaper(null)
+      const msg = err.response?.data?.detail || 'Failed to load question paper details.'
+      setLoadError(msg)
+      showError(msg)
     } finally {
       setLoading(false)
     }
@@ -56,6 +64,16 @@ export default function QuestionPaperDetail() {
 
   const handleSaveEdit = async () => {
     if (!paper) return
+    for (const q of editedQuestions) {
+      if (!q.text.trim()) {
+        showError('Question text cannot be empty.')
+        return
+      }
+      if (q.marks <= 0) {
+        showError('Marks must be greater than zero for all questions.')
+        return
+      }
+    }
     setSaving(true)
     try {
       const payload = {
@@ -68,8 +86,9 @@ export default function QuestionPaperDetail() {
       await api.put(`/api/teacher/question-papers/${paper.id}/questions`, payload)
       await loadPaper(paper.id)
       setIsEditing(false)
+      showSuccess('Questions and marks updated successfully!')
     } catch (err: any) {
-      alert(err.response?.data?.detail || 'Failed to update questions')
+      showError(err.response?.data?.detail || 'Failed to update questions')
     } finally {
       setSaving(false)
     }
@@ -85,10 +104,32 @@ export default function QuestionPaperDetail() {
     setEditedQuestions(updated)
   }
 
-  if (loading || !paper) {
+  if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
         <Loader2 size={40} className="animate-spin text-primary-600" />
+      </div>
+    )
+  }
+
+  if (loadError || !paper) {
+    return (
+      <div className="card text-center py-12 max-w-lg mx-auto mt-8">
+        <div className="w-12 h-12 rounded-full bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center mx-auto mb-4">
+          <X size={24} />
+        </div>
+        <h3 className="font-display font-semibold text-lg text-slate-900 mb-1">Error Loading Paper</h3>
+        <p className="text-slate-500 text-sm mb-6">{loadError || 'The requested question paper could not be found.'}</p>
+        <div className="flex gap-3 justify-center">
+          {id && (
+            <button onClick={() => loadPaper(id)} className="btn-primary text-sm">
+              Try Again
+            </button>
+          )}
+          <Link to="/teacher/question-papers" className="btn-secondary text-sm">
+            Back to Papers
+          </Link>
+        </div>
       </div>
     )
   }
@@ -161,7 +202,6 @@ export default function QuestionPaperDetail() {
                     onChange={(e) => handleQuestionChange(idx, 'text', e.target.value)}
                     rows={2}
                     className="input-field w-full font-medium"
-                    placeholder="Question Text"
                   />
                   <div className="flex items-center gap-2">
                     <label className="text-slate-500 text-sm font-semibold">Marks:</label>

@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import Navbar from './Navbar'
 import Footer from './Footer'
+import { usePageTitle } from '../../hooks/usePageTitle'
 
 const stats = [
   { value: '98%', label: 'Evaluation Accuracy' },
@@ -66,6 +67,8 @@ const testimonials = [
 ]
 
 export default function HomePage() {
+  usePageTitle('Home')
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800">
       <Navbar />
@@ -89,7 +92,7 @@ export default function HomePage() {
             </span>
           </h1>
 
-          <p className="text-slate-555 text-lg sm:text-xl max-w-2xl mx-auto leading-relaxed mb-10 text-slate-600">
+          <p className="text-lg sm:text-xl max-w-2xl mx-auto leading-relaxed mb-10 text-slate-600">
             Scorely is a smart assistant that helps teachers grade paper exams and write helpful feedback faster, without losing the human touch.
           </p>
 
@@ -127,7 +130,7 @@ export default function HomePage() {
           <div className="text-center mb-16">
             <p className="text-primary-600 font-semibold text-sm uppercase tracking-widest mb-3">How it helps</p>
             <h2 className="font-display text-4xl sm:text-5xl font-bold text-slate-900 mb-4">Focus on teaching, not paperwork</h2>
-            <p className="text-slate-555 text-lg max-w-xl mx-auto text-slate-500">Scorely handles the repetitive parts of grading so you can spend your time where it matters.</p>
+            <p className="text-lg max-w-xl mx-auto text-slate-500">Scorely handles the repetitive parts of grading so you can spend your time where it matters.</p>
           </div>
 
           <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
@@ -159,7 +162,7 @@ export default function HomePage() {
                     <Star key={i} size={16} className="text-amber-400 fill-amber-400" />
                   ))}
                 </div>
-                <p className="text-slate-650 text-sm leading-relaxed mb-5 text-slate-600">"{t.text}"</p>
+                <p className="text-sm leading-relaxed mb-5 text-slate-600">"{t.text}"</p>
                 <div>
                   <p className="text-slate-900 font-semibold text-sm">{t.name}</p>
                   <p className="text-slate-400 text-xs mt-0.5">{t.role}</p>
@@ -179,7 +182,7 @@ export default function HomePage() {
               <h2 className="font-display text-4xl sm:text-5xl font-bold text-slate-900 mb-4">
                 Get your weekends back.
               </h2>
-              <p className="text-slate-555 text-lg mb-8 max-w-lg mx-auto">
+              <p className="text-lg mb-8 max-w-lg mx-auto text-slate-500">
                 Try Scorely today. Create an account, upload a test, and see how much time you save.
               </p>
               <Link

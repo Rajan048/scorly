@@ -1,9 +1,14 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
-import { BookOpen, Loader2, ArrowLeft } from 'lucide-react'
+import { useToast } from '../context/ToastContext'
+import { Loader2, ArrowLeft } from 'lucide-react'
+import { usePageTitle } from '../hooks/usePageTitle'
 
 export default function Login() {
+  usePageTitle('Login')
+  const { showSuccess, showError } = useToast()
+
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [role, setRole] = useState('admin')
@@ -18,11 +23,25 @@ export default function Login() {
     setLoading(true)
     try {
       await login(email, password, role)
+      showSuccess('Signed in successfully! Welcome back.')
       const stored = localStorage.getItem('user')
       const targetRole = stored ? (JSON.parse(stored).role || role) : role
       navigate(targetRole === 'admin' ? '/admin' : '/teacher')
     } catch (err: any) {
-      setError(err.response?.data?.detail || 'Login failed')
+      const detail = err.response?.data?.detail
+      const status = err.response?.status
+      let msg = detail
+      if (!msg) {
+        if (!err.response || status === 502 || status === 504) {
+          msg = 'Unable to reach the server. Please make sure the backend is running on port 8000.'
+        } else if (status >= 500) {
+          msg = 'Server error while signing in. Please check the backend/database connection.'
+        } else {
+          msg = 'Invalid credentials or role selection. Please check and try again.'
+        }
+      }
+      setError(msg)
+      showError(msg)
     } finally {
       setLoading(false)
     }
@@ -32,14 +51,16 @@ export default function Login() {
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-100 via-white to-slate-100 px-4">
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
-          <img src="/logo.jpg" alt="Scorely Logo" className="w-16 h-16 rounded-2xl object-cover mx-auto mb-4 shadow-md border border-slate-100" />
-          <h1 className="font-display text-2xl font-bold text-slate-900">Scorely</h1>
+          <Link to="/" className="inline-block group transition-transform hover:scale-105 mb-2" title="Go to home">
+            <img src="/logo.jpg" alt="Scorely Logo" className="w-16 h-16 rounded-2xl object-cover mx-auto mb-3 shadow-md border border-slate-100 group-hover:shadow-lg transition-shadow" />
+            <h1 className="font-display text-2xl font-bold text-slate-900 group-hover:text-primary-600 transition-colors">Scorely</h1>
+          </Link>
           <p className="text-slate-500 mt-1">Sign in to your account</p>
         </div>
 
         <form onSubmit={handleSubmit} className="card space-y-5">
           {error && (
-            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-650 text-sm">
+            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-600 text-sm">
               {error}
             </div>
           )}
@@ -51,7 +72,6 @@ export default function Login() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="input-field"
-              placeholder="admin@admin.com"
               required
             />
           </div>
@@ -63,7 +83,6 @@ export default function Login() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="input-field"
-              placeholder="••••••••"
               required
             />
           </div>
@@ -90,7 +109,7 @@ export default function Login() {
 
           <Link
             to="/forgot-password"
-            className="block text-center text-sm text-primary-655 hover:text-primary-750 transition font-medium"
+            className="block text-center text-sm text-primary-600 hover:text-primary-700 transition font-medium"
           >
             Forgot password?
           </Link>

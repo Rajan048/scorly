@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../../services/api'
+import { useToast } from '../../context/ToastContext'
 import {
   Users,
   FileText,
@@ -27,6 +28,7 @@ interface Subject {
 }
 
 export default function AdminDashboard() {
+  const { showSuccess, showError } = useToast()
   const [teachers, setTeachers] = useState<Teacher[]>([])
   const [subjects, setSubjects] = useState<Subject[]>([])
   const [reports, setReports] = useState<Record<string, number>>({})
@@ -50,6 +52,8 @@ export default function AdminDashboard() {
 
   const [showTeacherModal, setShowTeacherModal] = useState(false)
   const [showSubjectModal, setShowSubjectModal] = useState(false)
+  const [teacherError, setTeacherError] = useState('')
+  const [subjectError, setSubjectError] = useState('')
   const [teacherForm, setTeacherForm] = useState({
     name: '',
     email: '',
@@ -74,8 +78,9 @@ export default function AdminDashboard() {
       setTeachers(tRes.data)
       setSubjects(sRes.data)
       setReports(rRes.data)
-    } catch {
+    } catch (err: any) {
       setReports({})
+      showError(err.response?.data?.detail || 'Failed to load dashboard data. Please try again.')
     } finally {
       setLoading(false)
     }
@@ -83,25 +88,33 @@ export default function AdminDashboard() {
 
   const createTeacher = async (e: React.FormEvent) => {
     e.preventDefault()
+    setTeacherError('')
     try {
       await api.post('/api/admin/teachers', teacherForm)
       setShowTeacherModal(false)
       setTeacherForm({ name: '', email: '', subject: '', employee_id: '', password: '' })
+      showSuccess('Teacher account created successfully!')
       loadData()
     } catch (err: any) {
-      alert(err.response?.data?.detail || 'Failed')
+      const msg = err.response?.data?.detail || 'Failed to create teacher account'
+      setTeacherError(msg)
+      showError(msg)
     }
   }
 
   const createSubject = async (e: React.FormEvent) => {
     e.preventDefault()
+    setSubjectError('')
     try {
       await api.post('/api/admin/subjects', subjectForm)
       setShowSubjectModal(false)
       setSubjectForm({ name: '', code: '', description: '' })
+      showSuccess('Subject created successfully!')
       loadData()
     } catch (err: any) {
-      alert(err.response?.data?.detail || 'Failed')
+      const msg = err.response?.data?.detail || 'Failed to create subject'
+      setSubjectError(msg)
+      showError(msg)
     }
   }
 
@@ -232,7 +245,10 @@ export default function AdminDashboard() {
             <div className="flex justify-between items-center mb-4">
               <h2 className="font-display text-lg font-bold text-slate-900">Teachers</h2>
               <button
-                onClick={() => setShowTeacherModal(true)}
+                onClick={() => {
+                  setTeacherError('')
+                  setShowTeacherModal(true)
+                }}
                 className="btn-primary flex items-center gap-2"
               >
                 <Plus size={18} />
@@ -269,7 +285,10 @@ export default function AdminDashboard() {
             <div className="flex justify-between items-center mb-4">
               <h2 className="font-display text-lg font-bold text-slate-900">Subjects</h2>
               <button
-                onClick={() => setShowSubjectModal(true)}
+                onClick={() => {
+                  setSubjectError('')
+                  setShowSubjectModal(true)
+                }}
                 className="btn-primary flex items-center gap-2"
               >
                 <Plus size={18} />
@@ -320,44 +339,59 @@ export default function AdminDashboard() {
         <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
           <div className="card w-full max-w-md shadow-2xl animate-in fade-in zoom-in-95 duration-150">
             <h3 className="font-display text-lg font-bold text-slate-900 mb-4">Create Teacher</h3>
+            {teacherError && (
+              <div className="mb-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-sm">
+                {teacherError}
+              </div>
+            )}
             <form onSubmit={createTeacher} className="space-y-4">
-              <input
-                className="input-field"
-                placeholder="Name"
-                value={teacherForm.name}
-                onChange={(e) => setTeacherForm((f) => ({ ...f, name: e.target.value }))}
-                required
-              />
-              <input
-                type="email"
-                className="input-field"
-                placeholder="Email"
-                value={teacherForm.email}
-                onChange={(e) => setTeacherForm((f) => ({ ...f, email: e.target.value }))}
-                required
-              />
-              <input
-                className="input-field"
-                placeholder="Subject"
-                value={teacherForm.subject}
-                onChange={(e) => setTeacherForm((f) => ({ ...f, subject: e.target.value }))}
-                required
-              />
-              <input
-                className="input-field"
-                placeholder="Employee ID"
-                value={teacherForm.employee_id}
-                onChange={(e) => setTeacherForm((f) => ({ ...f, employee_id: e.target.value }))}
-                required
-              />
-              <input
-                type="password"
-                className="input-field"
-                placeholder="Password"
-                value={teacherForm.password}
-                onChange={(e) => setTeacherForm((f) => ({ ...f, password: e.target.value }))}
-                required
-              />
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">Name</label>
+                <input
+                  className="input-field"
+                  value={teacherForm.name}
+                  onChange={(e) => setTeacherForm((f) => ({ ...f, name: e.target.value }))}
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">Email</label>
+                <input
+                  type="email"
+                  className="input-field"
+                  value={teacherForm.email}
+                  onChange={(e) => setTeacherForm((f) => ({ ...f, email: e.target.value }))}
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">Subject</label>
+                <input
+                  className="input-field"
+                  value={teacherForm.subject}
+                  onChange={(e) => setTeacherForm((f) => ({ ...f, subject: e.target.value }))}
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">Employee ID</label>
+                <input
+                  className="input-field"
+                  value={teacherForm.employee_id}
+                  onChange={(e) => setTeacherForm((f) => ({ ...f, employee_id: e.target.value }))}
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">Password</label>
+                <input
+                  type="password"
+                  className="input-field"
+                  value={teacherForm.password}
+                  onChange={(e) => setTeacherForm((f) => ({ ...f, password: e.target.value }))}
+                  required
+                />
+              </div>
               <div className="flex gap-2 pt-2">
                 <button type="submit" className="btn-primary flex-1">
                   Create
@@ -379,26 +413,37 @@ export default function AdminDashboard() {
         <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
           <div className="card w-full max-w-md shadow-2xl animate-in fade-in zoom-in-95 duration-150">
             <h3 className="font-display text-lg font-bold text-slate-900 mb-4">Add Subject</h3>
+            {subjectError && (
+              <div className="mb-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-sm">
+                {subjectError}
+              </div>
+            )}
             <form onSubmit={createSubject} className="space-y-4">
-              <input
-                className="input-field"
-                placeholder="Subject Name"
-                value={subjectForm.name}
-                onChange={(e) => setSubjectForm((f) => ({ ...f, name: e.target.value }))}
-                required
-              />
-              <input
-                className="input-field"
-                placeholder="Code (optional)"
-                value={subjectForm.code}
-                onChange={(e) => setSubjectForm((f) => ({ ...f, code: e.target.value }))}
-              />
-              <input
-                className="input-field"
-                placeholder="Description (optional)"
-                value={subjectForm.description}
-                onChange={(e) => setSubjectForm((f) => ({ ...f, description: e.target.value }))}
-              />
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">Subject Name</label>
+                <input
+                  className="input-field"
+                  value={subjectForm.name}
+                  onChange={(e) => setSubjectForm((f) => ({ ...f, name: e.target.value }))}
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">Code (optional)</label>
+                <input
+                  className="input-field"
+                  value={subjectForm.code}
+                  onChange={(e) => setSubjectForm((f) => ({ ...f, code: e.target.value }))}
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">Description (optional)</label>
+                <input
+                  className="input-field"
+                  value={subjectForm.description}
+                  onChange={(e) => setSubjectForm((f) => ({ ...f, description: e.target.value }))}
+                />
+              </div>
               <div className="flex gap-2 pt-2">
                 <button type="submit" className="btn-primary flex-1">
                   Add

@@ -2,8 +2,13 @@ import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../services/api'
 import { KeyRound, Loader2, ArrowLeft } from 'lucide-react'
+import { usePageTitle } from '../hooks/usePageTitle'
+import { useToast } from '../context/ToastContext'
 
 export default function ResetPassword() {
+  usePageTitle('Reset Password')
+  const { showSuccess, showError } = useToast()
+
   const location = useLocation()
   const navigate = useNavigate()
   const email = (location.state as { email?: string })?.email || ''
@@ -18,11 +23,15 @@ export default function ResetPassword() {
     e.preventDefault()
     setError('')
     if (newPassword !== confirmPassword) {
-      setError('Passwords do not match')
+      const msg = 'Passwords do not match'
+      setError(msg)
+      showError(msg)
       return
     }
     if (newPassword.length < 6) {
-      setError('Password must be at least 6 characters')
+      const msg = 'Password must be at least 6 characters long'
+      setError(msg)
+      showError(msg)
       return
     }
     setLoading(true)
@@ -33,9 +42,12 @@ export default function ResetPassword() {
         new_password: newPassword,
       })
       setSuccess(true)
+      showSuccess('Password reset successfully! Redirecting to login...')
       setTimeout(() => navigate('/login'), 2000)
     } catch (err: any) {
-      setError(err.response?.data?.detail || 'Failed to reset password')
+      const msg = err.response?.data?.detail || 'Failed to reset password. Please verify the OTP and try again.'
+      setError(msg)
+      showError(msg)
     } finally {
       setLoading(false)
     }
@@ -59,13 +71,17 @@ export default function ResetPassword() {
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-100 via-white to-slate-100 px-4">
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
-          <h1 className="font-display text-2xl font-bold text-slate-900">Reset Password</h1>
+          <Link to="/" className="inline-block group transition-transform hover:scale-105 mb-3" title="Go to home">
+            <img src="/logo.jpg" alt="Scorely Logo" className="w-16 h-16 rounded-2xl object-cover mx-auto mb-3 shadow-md border border-slate-100 group-hover:shadow-lg transition-shadow" />
+            <h2 className="font-display text-xl font-bold text-slate-900 group-hover:text-primary-600 transition-colors">Scorely</h2>
+          </Link>
+          <h1 className="font-display text-2xl font-bold text-slate-900 mt-2">Reset Password</h1>
           <p className="text-slate-500 mt-1">Enter OTP and new password</p>
         </div>
 
         <form onSubmit={handleSubmit} className="card space-y-5">
           {error && (
-            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-650 text-sm">
+            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-600 text-sm">
               {error}
             </div>
           )}
@@ -76,7 +92,7 @@ export default function ResetPassword() {
               type="email"
               value={email}
               readOnly
-              className="input-field bg-slate-50 border-slate-200 opacity-85 text-slate-550"
+              className="input-field bg-slate-50 border-slate-200 opacity-85 text-slate-500"
             />
           </div>
 
@@ -87,7 +103,6 @@ export default function ResetPassword() {
               value={otp}
               onChange={(e) => setOtp(e.target.value)}
               className="input-field"
-              placeholder="Enter 6-digit OTP"
               maxLength={6}
               required
             />
@@ -100,7 +115,6 @@ export default function ResetPassword() {
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               className="input-field"
-              placeholder="••••••••"
               minLength={6}
               required
             />
@@ -113,7 +127,6 @@ export default function ResetPassword() {
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               className="input-field"
-              placeholder="••••••••"
               minLength={6}
               required
             />
@@ -127,7 +140,7 @@ export default function ResetPassword() {
             {loading ? <Loader2 size={20} className="animate-spin" /> : 'Reset Password'}
           </button>
 
-          <Link to="/login" className="flex items-center justify-center gap-2 text-slate-550 hover:text-slate-900 transition text-slate-500">
+          <Link to="/login" className="flex items-center justify-center gap-2 text-slate-500 hover:text-slate-900 transition">
             <ArrowLeft size={16} />
             Back to login
           </Link>

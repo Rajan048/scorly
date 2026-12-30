@@ -3,7 +3,7 @@ import logging
 import re
 import os
 from typing import Optional, List, Tuple
-from app.config import get_settings
+from ..config import get_settings
 
 settings = get_settings()
 
@@ -147,26 +147,28 @@ def evaluate_answer(
         if core_numbers and s_numbers and set(core_numbers) == set(s_numbers):
             return 1.0, float(max_marks)
 
-    # 4. Numerical and Short-Answer Matching
+    # 4. Numerical and Short-Answer Matching (enhanced numeric mismatch handling)
     r_numbers = extract_numbers(r_clean)
     s_numbers = extract_numbers(s_clean)
     is_short_ref = len(r_tokens) <= 6
 
-    if r_numbers and is_short_ref:
+    if r_numbers:
         r_num_set = set(r_numbers)
         s_num_set = set(s_numbers)
         if r_num_set == s_num_set:
-            r_non_nums = [t for t in r_tokens if t not in r_num_set and t not in STOP_WORDS]
-            s_non_nums = [t for t in s_tokens if t not in s_num_set and t not in STOP_WORDS]
-            if not r_non_nums or set(r_non_nums).issubset(set(s_non_nums)) or not s_non_nums:
-                return 1.0, float(max_marks)
-            overlap = len(set(r_non_nums).intersection(set(s_non_nums))) / len(set(r_non_nums))
-            if overlap >= 0.5:
-                return 1.0, float(max_marks)
-        elif not s_numbers:
-            return 0.0, 0.0
-        elif not r_num_set.issubset(s_num_set):
-            # Numeric value mismatch (e.g. student wrote 50 when reference is 100)
+            # Exact numeric match – full marks (or partial for short refs as before)
+            if is_short_ref:
+                r_non_nums = [t for t in r_tokens if t not in r_num_set and t not in STOP_WORDS]
+                s_non_nums = [t for t in s_tokens if t not in s_num_set and t not in STOP_WORDS]
+                if not r_non_nums or set(r_non_nums).issubset(set(s_non_nums)) or not s_non_nums:
+                    return 1.0, float(max_marks)
+                overlap = len(set(r_non_nums).intersection(set(s_non_nums))) / len(set(r_non_nums))
+                if overlap >= 0.5:
+                    return 1.0, float(max_marks)
+            # For longer references, exact numeric match yields full marks directly
+            return 1.0, float(max_marks)
+        else:
+            # Numeric mismatch – assign zero regardless of reference length
             return 0.0, 0.0
 
     # 5. Short Phrase & Containment Matching

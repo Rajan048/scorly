@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../../services/api'
+import { useToast } from '../../context/ToastContext'
 import {
   Upload,
   Loader2,
@@ -22,6 +23,7 @@ interface EvaluationResult {
 }
 
 export default function AnswerSheets() {
+  const { showSuccess, showError } = useToast()
   const [searchParams] = useSearchParams()
   const paperId = searchParams.get('paper')
   const [papers, setPapers] = useState<QuestionPaper[]>([])
@@ -29,6 +31,7 @@ export default function AnswerSheets() {
   const [selectedPaper, setSelectedPaper] = useState<string | null>(paperId || null)
   const [loading, setLoading] = useState(true)
   const [uploading, setUploading] = useState(false)
+  const [uploadError, setUploadError] = useState('')
   const [dragActive, setDragActive] = useState(false)
   const [files, setFiles] = useState<File[]>([])
 
@@ -49,8 +52,9 @@ export default function AnswerSheets() {
       const res = await api.get('/api/teacher/question-papers')
       setPapers(res.data)
       if (!selectedPaper && res.data.length) setSelectedPaper(res.data[0].id)
-    } catch {
+    } catch (err: any) {
       setPapers([])
+      showError(err.response?.data?.detail || 'Failed to load question papers. Please try again.')
     } finally {
       setLoading(false)
     }
@@ -60,13 +64,26 @@ export default function AnswerSheets() {
     try {
       const res = await api.get(`/api/teacher/evaluation-reports/${id}`)
       setSheets(res.data)
-    } catch {
+    } catch (err: any) {
       setSheets([])
+      showError(err.response?.data?.detail || 'Failed to load evaluated answer sheets.')
     }
   }
 
   const handleUpload = async () => {
-    if (!selectedPaper || files.length === 0) return
+    setUploadError('')
+    if (!selectedPaper) {
+      const msg = 'Please select a question paper before uploading answer sheets.'
+      setUploadError(msg)
+      showError(msg)
+      return
+    }
+    if (files.length === 0) {
+      const msg = 'Please choose at least one answer sheet file to upload.'
+      setUploadError(msg)
+      showError(msg)
+      return
+    }
     setUploading(true)
     try {
       const fd = new FormData()
@@ -76,9 +93,12 @@ export default function AnswerSheets() {
         timeout: 180000 // 3 minutes for AI evaluation
       })
       setFiles([])
+      showSuccess('Answer sheets uploaded and evaluated successfully!')
       loadSheets(selectedPaper)
     } catch (err: any) {
-      alert(err.response?.data?.detail || 'Upload failed. The AI evaluation may have timed out — please try again.')
+      const msg = err.response?.data?.detail || 'Upload failed. The AI evaluation may have timed out — please try again.'
+      setUploadError(msg)
+      showError(msg)
     } finally {
       setUploading(false)
     }
@@ -87,10 +107,14 @@ export default function AnswerSheets() {
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault()
     setDragActive(false)
-    const f = Array.from(e.dataTransfer.files).filter((file) =>
+    const allFiles = Array.from(e.dataTransfer.files)
+    const validFiles = allFiles.filter((file) =>
       /\.(pdf|jpg|jpeg|png|zip)$/i.test(file.name)
     )
-    setFiles((prev) => [...prev, ...f])
+    if (validFiles.length < allFiles.length) {
+      showError('Unsupported file type skipped. Only PDF, JPG, PNG, and ZIP are accepted.')
+    }
+    setFiles((prev) => [...prev, ...validFiles])
   }
 
   const removeFile = (i: number) => {
@@ -140,6 +164,11 @@ export default function AnswerSheets() {
                 <p className="text-slate-500 text-sm">Drag & drop or click. PDF, JPG, PNG, ZIP</p>
               </div>
             </div>
+            {uploadError && (
+              <div className="mb-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-sm">
+                {uploadError}
+              </div>
+            )}
             <input
               type="file"
               multiple

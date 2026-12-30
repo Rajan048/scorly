@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { Brain, Target, Users, Award, ArrowRight, CheckCircle } from 'lucide-react'
 import Navbar from './Navbar'
 import Footer from './Footer'
+import { usePageTitle } from '../../hooks/usePageTitle'
 
 const team = [
   { name: 'Dr. Anika Sharma', role: 'AI Research Lead', initials: 'AS', color: 'from-violet-500 to-purple-700' },
@@ -47,6 +48,8 @@ const milestones = [
 ]
 
 export default function AboutPage() {
+  usePageTitle('About')
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800">
       <Navbar />
@@ -56,12 +59,12 @@ export default function AboutPage() {
         <div className="absolute inset-0 bg-[linear-gradient(rgba(99,102,241,0.02)_1px,transparent_1px),linear-gradient(90deg,rgba(99,102,241,0.02)_1px,transparent_1px)] bg-[size:64px_64px] pointer-events-none" />
         <div className="absolute top-16 left-1/2 -translate-x-1/2 w-[500px] h-40 bg-violet-100/30 blur-3xl rounded-full pointer-events-none" />
         <div className="relative max-w-3xl mx-auto px-4">
-          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-violet-50 border border-violet-100 text-violet-755 text-sm font-medium mb-6">
+          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-violet-50 border border-violet-100 text-violet-700 text-sm font-medium mb-6">
             Our Story
           </div>
           <h1 className="font-display text-5xl sm:text-6xl font-bold text-slate-900 mb-5">
             We Believe Grading
-            <span className="block bg-gradient-to-r from-violet-600 to-indigo-650 bg-clip-text text-transparent">Shouldn't Take Days</span>
+            <span className="block bg-gradient-to-r from-violet-600 to-indigo-600 bg-clip-text text-transparent">Shouldn't Take Days</span>
           </h1>
           <p className="text-slate-500 text-xl leading-relaxed">
             Scorely was born from a simple frustration: brilliant teachers spending weeks grading instead of teaching. We built the solution we wished existed.
@@ -75,7 +78,7 @@ export default function AboutPage() {
           <div className="grid md:grid-cols-2 gap-12 items-center">
             <div>
               <h2 className="font-display text-4xl font-bold text-slate-900 mb-5">Why we built this</h2>
-              <p className="text-slate-550 leading-relaxed mb-5 text-lg text-slate-650">
+              <p className="text-slate-600 leading-relaxed mb-5 text-lg">
                 We believe teachers should be teaching, not spending all weekend grading piles of paper exams.
               </p>
               <p className="text-slate-500 leading-relaxed">

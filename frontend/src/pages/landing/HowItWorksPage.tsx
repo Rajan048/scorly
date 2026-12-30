@@ -381,7 +381,6 @@ export default function HowItWorksPage() {
                           setRubricSaved(false)
                         }}
                         className="w-full text-xs text-slate-700 bg-slate-50/50 p-2.5 rounded-lg border border-slate-200 focus:border-violet-500 outline-none resize-none h-24 transition-all"
-                        placeholder="Edit reference answer..."
                       />
                     </div>
                     

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../../services/api'
+import { useToast } from '../../context/ToastContext'
 import { FileText, Plus, Loader2, ChevronRight, Trash2 } from 'lucide-react'
 
 interface QuestionPaper {
@@ -11,9 +12,11 @@ interface QuestionPaper {
 }
 
 export default function QuestionPapers() {
+  const { showSuccess, showError } = useToast()
   const [papers, setPapers] = useState<QuestionPaper[]>([])
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
+  const [modalError, setModalError] = useState('')
   const [form, setForm] = useState({
     subject: '',
     exam_name: '',
@@ -29,8 +32,9 @@ export default function QuestionPapers() {
     try {
       const res = await api.get('/api/teacher/question-papers')
       setPapers(res.data)
-    } catch {
+    } catch (err: any) {
       setPapers([])
+      showError(err.response?.data?.detail || 'Failed to load question papers. Please refresh or check connection.')
     } finally {
       setLoading(false)
     }
@@ -41,23 +45,27 @@ export default function QuestionPapers() {
     if (!window.confirm('Are you sure you want to delete this question paper?')) return
     try {
       await api.delete(`/api/teacher/question-papers/${id}`)
+      showSuccess('Question paper deleted successfully.')
       loadPapers()
     } catch (err: any) {
-      alert('Failed to delete paper')
+      showError(err.response?.data?.detail || 'Failed to delete question paper')
     }
   }
 
   const createPaper = async (e: React.FormEvent) => {
     e.preventDefault()
+    setModalError('')
+    if (!file) {
+      const msg = 'Please upload a PDF or image of the question paper.'
+      setModalError(msg)
+      showError(msg)
+      return
+    }
     setUploading(true)
     try {
       const fd = new FormData()
       fd.append('subject', form.subject)
       fd.append('exam_name', form.exam_name)
-      if (!file) {
-          alert("Please upload a PDF Question Paper.")
-          return
-      }
       fd.append('file', file)
       
       await api.post('/api/teacher/upload-question-paper', fd, {
@@ -67,9 +75,12 @@ export default function QuestionPapers() {
       setShowModal(false)
       setForm({ subject: '', exam_name: '' })
       setFile(null)
+      showSuccess('Question paper uploaded and processed successfully!')
       loadPapers()
     } catch (err: any) {
-      alert(err.response?.data?.detail || 'Failed to create question paper')
+      const msg = err.response?.data?.detail || 'Failed to process and create question paper'
+      setModalError(msg)
+      showError(msg)
     } finally {
       setUploading(false)
     }
@@ -82,7 +93,7 @@ export default function QuestionPapers() {
           <h1 className="font-display text-2xl font-bold text-slate-900">Question Papers</h1>
           <p className="text-slate-500 mt-1">Manage your exam papers</p>
         </div>
-        <button onClick={() => setShowModal(true)} className="btn-primary flex items-center gap-2">
+        <button onClick={() => { setModalError(''); setShowModal(true); }} className="btn-primary flex items-center gap-2">
           <Plus size={18} />
           New Paper
         </button>
@@ -138,6 +149,11 @@ export default function QuestionPapers() {
         <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
           <div className="card w-full max-w-md shadow-2xl animate-in fade-in zoom-in-95 duration-150">
             <h3 className="font-display text-lg font-bold text-slate-900 mb-4">Create Question Paper</h3>
+            {modalError && (
+              <div className="mb-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-sm">
+                {modalError}
+              </div>
+            )}
             <form onSubmit={createPaper} className="space-y-4">
               <div>
                 <label className="block text-sm text-slate-650 font-medium mb-1.5">Subject</label>
@@ -145,7 +161,6 @@ export default function QuestionPapers() {
                   className="input-field"
                   value={form.subject}
                   onChange={(e) => setForm((f) => ({ ...f, subject: e.target.value }))}
-                  placeholder="e.g. Computer Science"
                   required
                 />
               </div>
@@ -155,7 +170,6 @@ export default function QuestionPapers() {
                   className="input-field"
                   value={form.exam_name}
                   onChange={(e) => setForm((f) => ({ ...f, exam_name: e.target.value }))}
-                  placeholder="e.g. Mid-Term 2024"
                   required
                 />
               </div>

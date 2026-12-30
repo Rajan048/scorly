@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../../services/api'
+import { useToast } from '../../context/ToastContext'
 import {
   FileText,
   Upload,
@@ -10,6 +11,7 @@ import {
 } from 'lucide-react'
 
 export default function TeacherDashboard() {
+  const { showError } = useToast()
   const [stats, setStats] = useState<Record<string, number>>({})
   const [loading, setLoading] = useState(true)
 
@@ -17,7 +19,10 @@ export default function TeacherDashboard() {
     api
       .get('/api/teacher/dashboard')
       .then((res) => setStats(res.data))
-      .catch(() => setStats({}))
+      .catch((err) => {
+        setStats({})
+        showError(err.response?.data?.detail || 'Failed to load teacher dashboard statistics.')
+      })
       .finally(() => setLoading(false))
   }, [])
 

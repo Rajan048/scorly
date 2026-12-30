@@ -3,10 +3,12 @@ import { Mail, Phone, MapPin, Send, CheckCircle, Loader2, MessageSquare, Clock }
 import emailjs from '@emailjs/browser'
 import Navbar from './Navbar'
 import Footer from './Footer'
+import { usePageTitle } from '../../hooks/usePageTitle'
+import { useToast } from '../../context/ToastContext'
 
 const contactInfo = [
-  { icon: Mail, label: 'Email', value: 'support@evalai.edu', sub: 'We reply within 24 hours' },
-  { icon: Phone, label: 'Phone', value: '+91 98765 43210', sub: 'Mon–Fri, 9am–6pm IST' },
+  { icon: Mail, label: 'Email', value: 'support@evalai.edu', href: 'mailto:support@evalai.edu', sub: 'We reply within 24 hours' },
+  { icon: Phone, label: 'Phone', value: '+91 98765 43210', href: 'tel:+919876543210', sub: 'Mon–Fri, 9am–6pm IST' },
   { icon: MapPin, label: 'Address', value: 'Bengaluru, Karnataka, India', sub: 'Headquarters' },
   { icon: Clock, label: 'Response Time', value: 'Under 24 Hours', sub: 'Average first reply time' },
 ]
@@ -31,6 +33,9 @@ const faqs = [
 ]
 
 export default function ContactPage() {
+  usePageTitle('Contact')
+  const { showSuccess, showError } = useToast()
+
   const [form, setForm] = useState({ name: '', email: '', subject: '', message: '' })
   const [loading, setLoading] = useState(false)
   const [sent, setSent] = useState(false)
@@ -60,15 +65,17 @@ export default function ContactPage() {
           publicKey
         )
         setSent(true)
+        showSuccess('Message sent successfully! We will get back to you within 24 hours.')
       } catch (err) {
         console.error('Failed to send email:', err)
         const errMsg = (err as any)?.text || (err as any)?.message || JSON.stringify(err)
-        alert('Failed to send message: ' + errMsg)
+        showError('Failed to send message: ' + errMsg)
       }
     } else {
       // Fallback simulation
       await new Promise((r) => setTimeout(r, 1500))
       setSent(true)
+      showSuccess('Message sent successfully! We will get back to you within 24 hours.')
     }
     setLoading(false)
   }
@@ -101,13 +108,34 @@ export default function ContactPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-16">
             {contactInfo.map((c) => (
-              <div key={c.label} className="p-5 rounded-2xl bg-white border border-slate-200 hover:shadow-sm transition-all text-center">
-                <div className="w-12 h-12 rounded-xl bg-primary-50 flex items-center justify-center mx-auto mb-3">
-                  <c.icon size={22} className="text-primary-600" />
+              <div key={c.label} className="p-5 rounded-2xl bg-white border border-slate-200 hover:shadow-sm transition-all text-center flex flex-col justify-between">
+                <div>
+                  {c.href ? (
+                    <a
+                      href={c.href}
+                      className="w-12 h-12 rounded-xl bg-primary-50 flex items-center justify-center mx-auto mb-3 hover:bg-primary-100 transition-colors group"
+                      aria-label={c.label}
+                    >
+                      <c.icon size={22} className="text-primary-600 group-hover:scale-110 transition-transform" />
+                    </a>
+                  ) : (
+                    <div className="w-12 h-12 rounded-xl bg-primary-50 flex items-center justify-center mx-auto mb-3">
+                      <c.icon size={22} className="text-primary-600" />
+                    </div>
+                  )}
+                  <p className="text-slate-400 text-xs font-medium uppercase tracking-wide mb-1">{c.label}</p>
+                  {c.href ? (
+                    <a
+                      href={c.href}
+                      className="text-slate-800 hover:text-primary-600 font-semibold text-sm transition-colors hover:underline block"
+                    >
+                      {c.value}
+                    </a>
+                  ) : (
+                    <p className="text-slate-800 font-semibold text-sm">{c.value}</p>
+                  )}
                 </div>
-                <p className="text-slate-400 text-xs font-medium uppercase tracking-wide mb-1">{c.label}</p>
-                <p className="text-slate-800 font-semibold text-sm">{c.value}</p>
-                <p className="text-slate-500 text-xs mt-0.5">{c.sub}</p>
+                <p className="text-slate-500 text-xs mt-1">{c.sub}</p>
               </div>
             ))}
           </div>
@@ -125,6 +153,16 @@ export default function ContactPage() {
                   </div>
                   <h3 className="font-display text-2xl font-bold text-slate-900 mb-2">Message Sent!</h3>
                   <p className="text-slate-500">Thanks for reaching out. We'll reply within 24 hours.</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSent(false)
+                      setForm({ name: '', email: '', subject: '', message: '' })
+                    }}
+                    className="mt-6 px-4 py-2 text-sm font-medium text-primary-600 hover:text-primary-700 bg-primary-50 rounded-lg transition"
+                  >
+                    Send another message
+                  </button>
                 </div>
               ) : (
                 <form onSubmit={handleSubmit} className="space-y-5">
@@ -132,8 +170,7 @@ export default function ContactPage() {
                     <div>
                       <label className="block text-sm font-medium text-slate-700 mb-1.5">Your Name</label>
                       <input
-                        className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition text-slate-900 placeholder-slate-400"
-                        placeholder="Rajan Saini"
+                        className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition text-slate-900"
                         value={form.name}
                         onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
                         required
@@ -143,8 +180,7 @@ export default function ContactPage() {
                       <label className="block text-sm font-medium text-slate-700 mb-1.5">Email Address</label>
                       <input
                         type="email"
-                        className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition text-slate-900 placeholder-slate-400"
-                        placeholder="rajan@school.edu"
+                        className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition text-slate-900"
                         value={form.email}
                         onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
                         required
@@ -171,8 +207,7 @@ export default function ContactPage() {
                     <label className="block text-sm font-medium text-slate-700 mb-1.5">Message</label>
                     <textarea
                       rows={5}
-                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition text-slate-900 placeholder-slate-400 resize-none"
-                      placeholder="Tell us how we can help..."
+                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition text-slate-900 resize-none"
                       value={form.message}
                       onChange={(e) => setForm((f) => ({ ...f, message: e.target.value }))}
                       required

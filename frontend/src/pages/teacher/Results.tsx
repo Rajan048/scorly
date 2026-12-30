@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useSearchParams, Link, useNavigate } from 'react-router-dom'
 import { api } from '../../services/api'
+import { useToast } from '../../context/ToastContext'
 import { FileText, Loader2, ChevronLeft, Edit2, Save } from 'lucide-react'
 
 interface QuestionPaper {
@@ -30,6 +31,7 @@ interface EvaluationResult {
 }
 
 export default function Results() {
+  const { showSuccess, showError } = useToast()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const sheetId = searchParams.get('sheet')
@@ -60,8 +62,9 @@ export default function Results() {
       if (!selectedPaper && !sheetId && res.data.length > 0) {
         setSelectedPaper(res.data[0].id)
       }
-    } catch {
+    } catch (err: any) {
       setPapers([])
+      showError(err.response?.data?.detail || 'Failed to load question papers. Please try again.')
     }
   }
 
@@ -70,8 +73,9 @@ export default function Results() {
     try {
       const res = await api.get(`/api/teacher/evaluation-reports/detail/${id}`)
       setSheet({ id, ...res.data })
-    } catch {
+    } catch (err: any) {
       setSheet(null)
+      showError(err.response?.data?.detail || 'Failed to load evaluation sheet details.')
     } finally {
       setLoading(false)
     }
@@ -83,8 +87,9 @@ export default function Results() {
       const res = await api.get(`/api/teacher/evaluation-reports/${pid}`)
       setSheets(res.data)
       setSheet(null)
-    } catch {
+    } catch (err: any) {
       setSheets([])
+      showError(err.response?.data?.detail || 'Failed to load evaluation reports.')
     } finally {
       setLoading(false)
     }
@@ -103,13 +108,25 @@ export default function Results() {
 
   const handleSaveMarks = async () => {
     if (!sheet) return
+    for (const [detailId, markVal] of Object.entries(editedMarks)) {
+      if (isNaN(markVal) || markVal < 0) {
+        showError('Marks cannot be negative or invalid.')
+        return
+      }
+      const matchedDetail = sheet.details?.find((d) => d.id === detailId)
+      if (matchedDetail && markVal > matchedDetail.max_marks) {
+        showError(`Marks (${markVal}) exceed maximum marks (${matchedDetail.max_marks}).`)
+        return
+      }
+    }
     setSaving(true)
     try {
       await api.put(`/api/teacher/evaluation-reports/${sheet.id}/marks`, { marks: editedMarks })
       await loadSheet(sheet.id)
       setEditing(false)
+      showSuccess('Marks updated and recalculated successfully!')
     } catch (err: any) {
-      alert(err.response?.data?.detail || 'Failed to update marks')
+      showError(err.response?.data?.detail || 'Failed to update marks')
     } finally {
       setSaving(false)
     }

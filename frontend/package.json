@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
+    "compress-images": "imagemin \"frontend/public/**/*.{png,jpg}\" --plugin=pngquant --plugin=mozjpeg --out-dir=frontend/public",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview"

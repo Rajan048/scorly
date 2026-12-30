@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { BookOpen, Github, Twitter, Linkedin, Mail } from 'lucide-react'
+import { Github, Twitter, Linkedin, Mail, Phone } from 'lucide-react'
 
 export default function Footer() {
   return (
@@ -16,11 +16,15 @@ export default function Footer() {
               AI-powered answer sheet evaluation for modern educational institutions.
             </p>
             <div className="flex items-center gap-3 mt-5">
-              {[Github, Twitter, Linkedin].map((Icon, i) => (
-                <a key={i} href="#" className="w-9 h-9 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 flex items-center justify-center text-slate-500 hover:text-slate-900 transition shadow-sm">
-                  <Icon size={16} />
-                </a>
-              ))}
+              <a href="https://github.com/Rajan048/scorly" target="_blank" rel="noopener noreferrer" className="w-9 h-9 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 flex items-center justify-center text-slate-500 hover:text-slate-900 transition shadow-sm">
+                <Github size={16} />
+              </a>
+              <a href="https://twitter.com/yourhandle" target="_blank" rel="noopener noreferrer" className="w-9 h-9 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 flex items-center justify-center text-slate-500 hover:text-slate-900 transition shadow-sm">
+                <Twitter size={16} />
+              </a>
+              <a href="https://www.linkedin.com/company/scorely" target="_blank" rel="noopener noreferrer" className="w-9 h-9 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 flex items-center justify-center text-slate-500 hover:text-slate-900 transition shadow-sm">
+                <Linkedin size={16} />
+              </a>
             </div>
           </div>
 
@@ -30,7 +34,7 @@ export default function Footer() {
             <ul className="space-y-2.5">
               {['Features', 'How It Works', 'Pricing', 'Changelog'].map((item) => (
                 <li key={item}>
-                  <Link to={`/${item.toLowerCase().replace(' ', '-')}`} className="text-slate-500 hover:text-slate-800 text-sm transition">
+                  <Link to={`/${item.toLowerCase().replace(/\s+/g, '-')}`} className="text-slate-500 hover:text-slate-800 text-sm transition">
                     {item}
                   </Link>
                 </li>
@@ -44,7 +48,7 @@ export default function Footer() {
             <ul className="space-y-2.5">
               {['About', 'Contact', 'Privacy Policy', 'Terms of Service'].map((item) => (
                 <li key={item}>
-                  <Link to={`/${item.toLowerCase().replace(/ /g, '-')}`} className="text-slate-500 hover:text-slate-800 text-sm transition">
+                  <Link to={`/${item.toLowerCase().replace(/\s+/g, '-')}`} className="text-slate-500 hover:text-slate-800 text-sm transition">
                     {item}
                   </Link>
                 </li>
@@ -57,7 +61,11 @@ export default function Footer() {
             <h4 className="font-display font-semibold text-slate-800 text-sm mb-4">Get In Touch</h4>
             <div className="flex items-center gap-2 text-slate-500 text-sm mb-2">
               <Mail size={14} />
-              <span>support@evalai.edu</span>
+              <a href="mailto:support@evalai.edu" className="hover:underline hover:text-slate-800 transition">support@evalai.edu</a>
+            </div>
+            <div className="flex items-center gap-2 text-slate-500 text-sm mb-2">
+              <Phone size={14} />
+              <a href="tel:+919876543210" className="hover:underline hover:text-slate-800 transition">+91 98765 43210</a>
             </div>
             <p className="text-slate-500 text-sm">Mon–Fri, 9am–6pm IST</p>
             <Link
@@ -70,8 +78,8 @@ export default function Footer() {
         </div>
 
         <div className="mt-12 pt-6 border-t border-slate-200 flex flex-col sm:flex-row justify-between items-center gap-4">
-          <p className="text-slate-400 text-sm">© 2026 Scorely. All rights reserved.</p>
-          <p className="text-slate-400 text-sm">Hand-coded by humans using React & Tailwind CSS. No AI builders were used.</p>
+          <p className="text-slate-400 text-sm">© {new Date().getFullYear()} Scorely. All rights reserved.</p>
+          <p className="text-slate-400 text-sm">Hand-coded by humans using React &amp; Tailwind CSS. No AI builders were used.</p>
         </div>
       </div>
     </footer>

@@ -1,5 +1,8 @@
 """Application configuration."""
+from pathlib import Path
 from pydantic_settings import BaseSettings
+
+ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 
 
 
@@ -45,7 +48,7 @@ class Settings(BaseSettings):
     OTP_LENGTH: int = 6
     
     class Config:
-        env_file = ".env"
+        env_file = str(ENV_FILE)
         case_sensitive = True
         env_file_encoding = "utf-8"
 

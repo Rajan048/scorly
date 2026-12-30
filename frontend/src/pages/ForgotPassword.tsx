@@ -2,8 +2,13 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../services/api'
 import { Mail, Loader2, ArrowLeft } from 'lucide-react'
+import { usePageTitle } from '../hooks/usePageTitle'
+import { useToast } from '../context/ToastContext'
 
 export default function ForgotPassword() {
+  usePageTitle('Forgot Password')
+  const { showSuccess, showError } = useToast()
+
   const [email, setEmail] = useState('')
   const [sent, setSent] = useState(false)
   const [error, setError] = useState('')
@@ -16,8 +21,11 @@ export default function ForgotPassword() {
     try {
       await api.post('/api/auth/forgot-password', { email })
       setSent(true)
+      showSuccess('Password reset OTP sent to your email!')
     } catch (err: any) {
-      setError(err.response?.data?.detail || 'Failed to send OTP')
+      const msg = err.response?.data?.detail || 'Failed to send OTP. Please verify your email address and try again.'
+      setError(msg)
+      showError(msg)
     } finally {
       setLoading(false)
     }
@@ -54,13 +62,17 @@ export default function ForgotPassword() {
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-100 via-white to-slate-100 px-4">
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
-          <h1 className="font-display text-2xl font-bold text-slate-900">Forgot Password</h1>
+          <Link to="/" className="inline-block group transition-transform hover:scale-105 mb-3" title="Go to home">
+            <img src="/logo.jpg" alt="Scorely Logo" className="w-16 h-16 rounded-2xl object-cover mx-auto mb-3 shadow-md border border-slate-100 group-hover:shadow-lg transition-shadow" />
+            <h2 className="font-display text-xl font-bold text-slate-900 group-hover:text-primary-600 transition-colors">Scorely</h2>
+          </Link>
+          <h1 className="font-display text-2xl font-bold text-slate-900 mt-2">Forgot Password</h1>
           <p className="text-slate-500 mt-1">Enter your email to receive OTP</p>
         </div>
 
         <form onSubmit={handleSubmit} className="card space-y-5">
           {error && (
-            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-650 text-sm">
+            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-600 text-sm">
               {error}
             </div>
           )}
@@ -72,7 +84,6 @@ export default function ForgotPassword() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="input-field"
-              placeholder="your@email.com"
               required
             />
           </div>
@@ -85,7 +96,7 @@ export default function ForgotPassword() {
             {loading ? <Loader2 size={20} className="animate-spin" /> : 'Send OTP'}
           </button>
 
-          <Link to="/login" className="flex items-center justify-center gap-2 text-slate-550 hover:text-slate-900 transition text-slate-500">
+          <Link to="/login" className="flex items-center justify-center gap-2 text-slate-500 hover:text-slate-900 transition">
             <ArrowLeft size={16} />
             Back to login
           </Link>
