@@ -17,6 +17,7 @@ pydantic>=2.6.1
 pydantic-settings>=2.1.0
 python-multipart
 email-validator
+httpx==0.28.1  # EmailJS server-side REST client
 
 # AI & ML
 openai
@@ -24,10 +25,12 @@ google-generativeai
 sentence-transformers
 PyPDF2
 Pillow
-
-# Email
-aiosmtplib
+PyMuPDF==1.28.0
+pdfplumber==0.11.9
 
 # File handling
 python-magic-bin; sys_platform == 'win32'
 python-magic; sys_platform != 'win32'
+
+# Testing
+pytest==8.3.5

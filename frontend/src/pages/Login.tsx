@@ -115,10 +115,6 @@ export default function Login() {
           </Link>
         </form>
 
-        <p className="text-center text-slate-400 text-sm mt-6">
-          Demo: admin@admin.com / admin123
-        </p>
-
         <div className="text-center mt-4">
           <Link
             to="/"

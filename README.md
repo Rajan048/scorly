@@ -11,7 +11,7 @@
 - [Quick Start (VS Code)](#quick-start-vs-code)
 - [Running with a Single Command](#running-with-a-single-command)
 - [API Documentation](#api-documentation)
-- [Demo Credentials](#demo-credentials)
+- [Production Configuration](docs/production-configuration.md)
 - [Development Workflow](#development-workflow)
 - [Testing the Report Page](#testing-the-report-page)
 - [Future Roadmap](#future-roadmap)
@@ -33,12 +33,12 @@
 |------|------------|--------|
 | Frontend | **React 18** + **Vite** + **TailwindCSS** | Fast HMR, tiny bundles, utility‑first styling |
 | Backend | **FastAPI** + **Uvicorn** | Async, automatic OpenAPI docs |
-| Database | **MongoDB** (local) + **Beanie ODM** | Schema‑flexible documents, async driver |
+| Database | **MongoDB Atlas or local development MongoDB** + **Beanie ODM** | Schema‑flexible documents, async driver |
 | OCR / Vision | NVIDIA NIM (`nemotron‑3.5‑super‑vl‑120b‑a12b`) | High‑accuracy handwriting & diagram transcription |
 | LLM | NVIDIA NIM (`nemotron‑3.5‑lightning‑30b‑a3b`) | Generates reference answers & parsing logic |
 | Embeddings | **Sentence‑Transformers** (`paraphrase‑MiniLM‑L6‑v2`) | 384‑dim dense vectors for semantic similarity |
 | Auth | **JWT** (`python‑jose`) + **Passlib** (`bcrypt`, `pbkdf2_sha256`) | Stateless, secure token authentication |
-| Mailer | **EmailJS** SDK | Server‑less email sending from the client |
+| Mailer | **EmailJS REST API** | Server-side templated delivery from FastAPI |
 
 ---
 
@@ -127,13 +127,9 @@ Key endpoints include:
 
 ---
 
-## Demo Credentials
-| Role | Email | Password |
-|------|-------|----------|
-| Admin | `admin@admin.com` | `admin123` |
-| Teacher (Math) | `priya@school.com` | `teacher123` |
-| Teacher (Physics) | `arjun@school.com` | `teacher123` |
-| Teacher (CS) | `neha@school.com` | `teacher123` |
+## Production Configuration
+
+See [production configuration and initial administrator preparation](docs/production-configuration.md) for JWT secret generation, environment-based CORS, EmailJS server-side configuration, safe local demo tools, and the CLI-only one-time administrator bootstrap. No default administrator credentials are provided.
 
 ---
 

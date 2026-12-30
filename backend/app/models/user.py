@@ -18,10 +18,13 @@ class User(Document):
 
 class OTPVerification(Document):
     email: Indexed(str)
-    otp: str
+    otp: str  # HMAC-SHA256 salted hash, never plaintext
     purpose: str = "password_reset"
     expires_at: datetime
     used: int = 0  # 0 = not used, 1 = used
+    attempts: int = 0
+    max_attempts: int = 5
+    resend_count: int = 0
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
     class Settings:

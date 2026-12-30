@@ -274,6 +274,13 @@ export default function AdminDashboard() {
                       <td className="py-3 px-4 text-slate-655 text-slate-600">{t.employee_id}</td>
                     </tr>
                   ))}
+                  {teachers.length === 0 && (
+                    <tr>
+                      <td colSpan={4} className="py-10 text-center text-slate-400">
+                        No teachers registered.
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
@@ -308,6 +315,11 @@ export default function AdminDashboard() {
                   </div>
                 </div>
               ))}
+              {subjects.length === 0 && (
+                <div className="card text-center py-10 text-slate-400">
+                  No subjects available.
+                </div>
+              )}
             </div>
           </div>
         )}

@@ -1,10 +1,12 @@
 """Teacher routes."""
 from datetime import datetime
 from bson import ObjectId
+from bson.errors import InvalidId
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Body
 from pydantic import BaseModel
 from pathlib import Path
 import logging
+import math
 from typing import List, Dict, Any
 
 from app.models.teacher import Teacher
@@ -15,10 +17,10 @@ from app.config import get_settings
 from app.utils.file_utils import (
     save_upload_file,
     get_student_name_from_filename,
-    ensure_upload_dir,
-    extract_zip,
     ALLOWED_EXTENSIONS,
 )
+
+logger = logging.getLogger(__name__)
 
 from app.utils.pdf_extractor import extract_text_from_file_async
 from app.services.question_extraction_service import extract_questions_from_text
@@ -29,12 +31,71 @@ from app.services.evaluation_service import evaluate_answer
 router = APIRouter(prefix="/teacher", tags=["Teacher"])
 settings = get_settings()
 
+
+def parse_object_id(value: str, label: str = "id") -> ObjectId:
+    """Convert a client-supplied id into an ObjectId or return HTTP 400."""
+    try:
+        return ObjectId(value)
+    except (InvalidId, TypeError):
+        raise HTTPException(status_code=400, detail=f"Invalid {label}")
+
+
 async def get_teacher(user_id: str) -> Teacher:
     """Get teacher by user id."""
-    teacher = await Teacher.find_one(Teacher.user_id == ObjectId(user_id))
+    teacher = await Teacher.find_one(Teacher.user_id == parse_object_id(user_id, "user id"))
     if not teacher:
         raise HTTPException(status_code=404, detail="Teacher not found")
     return teacher
+
+
+async def get_owned_paper(paper_id: str, teacher: Teacher) -> QuestionPaper:
+    """Fetch a question paper only if it belongs to the authenticated teacher."""
+    qp = await QuestionPaper.find_one(
+        QuestionPaper.id == parse_object_id(paper_id, "paper id"),
+        QuestionPaper.created_by == teacher.id,
+    )
+    if not qp:
+        raise HTTPException(status_code=404, detail="Question paper not found")
+    return qp
+
+
+async def get_owned_evaluation(eval_id: str, teacher: Teacher) -> EvaluationResult:
+    """Fetch an evaluation only if its paper belongs to the authenticated teacher."""
+    e = await EvaluationResult.find_one(EvaluationResult.id == parse_object_id(eval_id, "evaluation id"))
+    if not e:
+        raise HTTPException(status_code=404, detail="Evaluation not found")
+    qp = await QuestionPaper.find_one(
+        QuestionPaper.id == e.paper_id,
+        QuestionPaper.created_by == teacher.id,
+    )
+    if not qp:
+        raise HTTPException(status_code=404, detail="Evaluation not found")
+    return e
+
+
+def _remove_saved_file(file_path: str) -> None:
+    """Delete an uploaded file only if it resolves inside the configured upload root."""
+    try:
+        root = Path(get_settings().UPLOAD_DIR).resolve()
+        target = Path(file_path).resolve()
+        if target.is_relative_to(root) and target.is_file():
+            target.unlink()
+    except (OSError, ValueError):
+        logger.warning("Could not remove a stored upload file")
+
+
+def _remove_paper_files(teacher: Teacher, paper: QuestionPaper) -> None:
+    """Remove files belonging to a deleted paper."""
+    try:
+        root = Path(get_settings().UPLOAD_DIR).resolve()
+        paper_dir = (root / "answer_sheets" / str(teacher.id) / str(paper.id)).resolve()
+        if paper_dir.is_relative_to(root) and paper_dir.is_dir():
+            for child in paper_dir.iterdir():
+                if child.is_file():
+                    child.unlink()
+            paper_dir.rmdir()
+    except (OSError, ValueError):
+        logger.warning("Could not remove stored answer sheet files for a deleted paper")
 
 @router.get("/dashboard")
 async def get_dashboard(user: dict = Depends(require_role(["teacher"]))):
@@ -75,6 +136,8 @@ async def upload_question_paper(
     if ext not in ALLOWED_EXTENSIONS:
         raise HTTPException(status_code=400, detail="Invalid file type. Please upload a PDF.")
     
+    file_path = None
+    success = False
     try:
         file_path, _ = await save_upload_file(file, "question_papers", str(teacher.id))
         
@@ -128,21 +191,19 @@ async def upload_question_paper(
             if q is not None:
                 await q.insert()
 
+        success = True
         return {"id": str(qp.id), "message": "Question paper uploaded and parsed successfully!"}
     except ValueError as e:
-        import traceback
-        with open("ocr_error.txt", "w") as f:
-            f.write(f"ValueError: {str(e)}\n")
-            traceback.print_exc(file=f)
-        logging.error(f"Value Error during parsing: {e}")
+        logger.warning("Invalid question paper upload for teacher %s: %s", teacher.id, e)
         raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        import traceback
-        with open("ocr_error.txt", "w") as f:
-            f.write(f"Exception: {str(e)}\n")
-            traceback.print_exc(file=f)
-        logging.error(f"Failed to process question paper: {e}")
-        raise HTTPException(status_code=500, detail=f"An error occurred: {str(e)}")
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Failed to process question paper for teacher %s", teacher.id)
+        raise HTTPException(status_code=500, detail="Failed to process question paper")
+    finally:
+        if file_path and not success:
+            _remove_saved_file(file_path)
 
 @router.get("/question-papers")
 async def list_question_papers(user: dict = Depends(require_role(["teacher"]))):
@@ -155,9 +216,7 @@ async def list_question_papers(user: dict = Depends(require_role(["teacher"]))):
 async def get_question_paper(paper_id: str, user: dict = Depends(require_role(["teacher"]))):
     """Get paper details and questions."""
     teacher = await get_teacher(user["sub"])
-    qp = await QuestionPaper.find_one(QuestionPaper.id == ObjectId(paper_id), QuestionPaper.created_by == teacher.id)
-    if not qp:
-         raise HTTPException(status_code=404, detail="Question paper not found")
+    qp = await get_owned_paper(paper_id, teacher)
          
     questions = await Question.find(Question.paper_id == qp.id).to_list()
     total_marks = sum(q.marks for q in questions)
@@ -174,9 +233,7 @@ async def get_question_paper(paper_id: str, user: dict = Depends(require_role(["
 async def delete_question_paper(paper_id: str, user: dict = Depends(require_role(["teacher"]))):
     """Delete a question paper and its associated questions/evaluations."""
     teacher = await get_teacher(user["sub"])
-    qp = await QuestionPaper.find_one(QuestionPaper.id == ObjectId(paper_id), QuestionPaper.created_by == teacher.id)
-    if not qp:
-         raise HTTPException(status_code=404, detail="Question paper not found")
+    qp = await get_owned_paper(paper_id, teacher)
          
     # Find and delete questions
     await Question.find(Question.paper_id == qp.id).delete()
@@ -184,8 +241,10 @@ async def delete_question_paper(paper_id: str, user: dict = Depends(require_role
     # Find and delete associated evaluations
     await EvaluationResult.find(EvaluationResult.paper_id == qp.id).delete()
     
-    # Finally delete the paper itself
+    # Finally delete the paper itself and its stored files
     await qp.delete()
+    _remove_saved_file(qp.pdf_path or "")
+    _remove_paper_files(teacher, qp)
     
     return {"message": "Question paper deleted successfully"}
 
@@ -197,9 +256,7 @@ async def upload_answer_sheets(
 ):
     """Upload student answer sheets, extract text, evaluate via semantic similarity."""
     teacher = await get_teacher(user["sub"])
-    qp = await QuestionPaper.find_one(QuestionPaper.id == ObjectId(question_paper_id), QuestionPaper.created_by == teacher.id)
-    if not qp:
-        raise HTTPException(status_code=404, detail="Question paper not found")
+    qp = await get_owned_paper(question_paper_id, teacher)
         
     questions = await Question.find(Question.paper_id == qp.id).to_list()
     if not questions:
@@ -213,29 +270,30 @@ async def upload_answer_sheets(
         if not file.filename:
             continue
             
-        ext = Path(file.filename).suffix.lower()
-        if ext not in ALLOWED_EXTENSIONS:
-            errors.append(f"{file.filename}: unsupported file type")
+        safe_display_name = Path(file.filename).name[:120]
+        ext = Path(safe_display_name).suffix.lower()
+        if ext not in ALLOWED_EXTENSIONS or ext == ".zip":
+            errors.append(f"{safe_display_name}: unsupported file type")
             continue
             
         try:
-            path, _ = await save_upload_file(file, "answer_sheets", f"{teacher.id}/{question_paper_id}")
-            student_name = get_student_name_from_filename(file.filename)
+            path, _ = await save_upload_file(file, "answer_sheets", f"{teacher.id}/{qp.id}")
+            student_name = get_student_name_from_filename(safe_display_name)
             
             # Extract student text via AI OCR
-            logging.info(f"Extracting text from: {file.filename}")
+            logger.info("Extracting text from uploaded answer sheet")
             raw_text = await extract_text_from_file_async(path)
             if not raw_text:
-                errors.append(f"{file.filename}: could not extract text (OCR failed)")
-                logging.warning(f"OCR returned empty text for: {file.filename}")
+                errors.append(f"{safe_display_name}: could not extract text (OCR failed)")
+                logger.warning("OCR returned empty text for an answer sheet")
                 continue
             
-            logging.info(f"Extracted {len(raw_text)} chars from {file.filename}")
+            logger.info("Extracted %d chars from answer sheet", len(raw_text))
             
             # Parse answers via AI (understands unstructured/handwritten OCR text)
             questions_for_ai = [{"num": idx + 1, "text": q.question_text} for idx, q in enumerate(questions)]
             parsed_answers = await extract_student_answers_ai(raw_text, questions_for_ai)
-            logging.info(f"Parsed {len(parsed_answers)} answers for {student_name}")
+            logger.info("Parsed %d answers", len(parsed_answers))
             
             sim_scores = {}
             marks_obtained = {}
@@ -266,12 +324,14 @@ async def upload_answer_sheets(
             )
             await evaluation.insert()
             results_out.append({"student_name": student_name, "total_marks": total_obtained, "eval_id": str(evaluation.id)})
-            logging.info(f"Evaluated {student_name}: {total_obtained} marks")
+            logger.info("Evaluated answer sheet: %s marks", total_obtained)
             
-        except Exception as e:
-            import traceback
-            logging.error(f"Error processing {file.filename}: {e}")
-            errors.append(f"{file.filename}: {str(e)}")
+        except ValueError as e:
+            logger.warning("Rejected answer sheet upload: %s", e)
+            errors.append(f"{safe_display_name}: {e}")
+        except Exception:
+            logger.exception("Error processing an uploaded answer sheet")
+            errors.append(f"{safe_display_name}: processing failed")
 
     if not results_out and errors:
         raise HTTPException(status_code=400, detail=f"No sheets evaluated. Errors: {'; '.join(errors)}")
@@ -281,8 +341,9 @@ async def upload_answer_sheets(
 @router.get("/evaluation-reports/{paper_id}")
 async def get_evaluation_reports(paper_id: str, user: dict = Depends(require_role(["teacher"]))):
     """Get all evaluation results for a specific paper."""
-    teacher = await get_teacher(user["sub"]) # to check auth
-    evals = await EvaluationResult.find(EvaluationResult.paper_id == ObjectId(paper_id)).to_list()
+    teacher = await get_teacher(user["sub"])
+    qp = await get_owned_paper(paper_id, teacher)
+    evals = await EvaluationResult.find(EvaluationResult.paper_id == qp.id).to_list()
     
     return [
          {
@@ -296,9 +357,8 @@ async def get_evaluation_reports(paper_id: str, user: dict = Depends(require_rol
 @router.get("/evaluation-reports/detail/{eval_id}")
 async def get_evaluation_detail(eval_id: str, user: dict = Depends(require_role(["teacher"]))):
     """Get detailed report of a single evaluation."""
-    e = await EvaluationResult.find_one(EvaluationResult.id == ObjectId(eval_id))
-    if not e:
-        raise HTTPException(status_code=404, detail="Evaluation not found")
+    teacher = await get_teacher(user["sub"])
+    e = await get_owned_evaluation(eval_id, teacher)
         
     qp = await QuestionPaper.find_one(QuestionPaper.id == e.paper_id)
     questions = await Question.find(Question.paper_id == e.paper_id).to_list()
@@ -337,14 +397,12 @@ async def update_evaluation_marks(
 ):
     """Update marks for specific questions in an evaluation."""
     teacher = await get_teacher(user["sub"])
-    e = await EvaluationResult.find_one(EvaluationResult.id == ObjectId(eval_id))
-    if not e:
-        raise HTTPException(status_code=404, detail="Evaluation not found")
-        
-    qp = await QuestionPaper.find_one(QuestionPaper.id == e.paper_id, QuestionPaper.created_by == teacher.id)
-    if not qp:
-        raise HTTPException(status_code=403, detail="Not authorized to edit this evaluation")
-        
+    e = await get_owned_evaluation(eval_id, teacher)
+
+    for new_mark in update_data.marks.values():
+        if not math.isfinite(new_mark) or new_mark < 0:
+            raise HTTPException(status_code=400, detail="Invalid marks value")
+
     # Update marks
     for q_id, new_mark in update_data.marks.items():
         if q_id in e.marks:
@@ -375,12 +433,14 @@ async def update_question_paper_questions(
 ):
     """Update question texts and max marks for a question paper, and recalculate evaluation results."""
     teacher = await get_teacher(user["sub"])
-    qp = await QuestionPaper.find_one(QuestionPaper.id == ObjectId(paper_id), QuestionPaper.created_by == teacher.id)
+    qp = await QuestionPaper.find_one(QuestionPaper.id == parse_object_id(paper_id, "paper id"), QuestionPaper.created_by == teacher.id)
     if not qp:
         raise HTTPException(status_code=404, detail="Question paper not found")
         
     for q_item in update_data.questions:
-        q_obj = await Question.find_one(Question.id == ObjectId(q_item.id), Question.paper_id == qp.id)
+        if not math.isfinite(q_item.marks) or q_item.marks < 0:
+            raise HTTPException(status_code=400, detail="Invalid marks value")
+        q_obj = await Question.find_one(Question.id == parse_object_id(q_item.id, "question id"), Question.paper_id == qp.id)
         if q_obj:
             q_obj.question_text = q_item.question_text
             q_obj.marks = float(q_item.marks)

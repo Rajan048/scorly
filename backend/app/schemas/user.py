@@ -1,5 +1,5 @@
 """User schemas."""
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 from datetime import datetime
 from typing import Optional
 
@@ -52,4 +52,4 @@ class VerifyOTPRequest(BaseModel):
 class ResetPasswordRequest(BaseModel):
     email: str
     otp: str
-    new_password: str
+    new_password: str = Field(min_length=8, max_length=72)

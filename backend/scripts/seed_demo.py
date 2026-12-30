@@ -4,6 +4,8 @@ import sys
 from pathlib import Path
 from datetime import datetime, timedelta
 import random
+import secrets
+import argparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -15,6 +17,8 @@ from app.models.question_paper import QuestionPaper, Question
 from app.models.answer_sheet import AnswerSheet, Answer
 from app.models.evaluation import EvaluationResult
 from app.core.security import get_password_hash
+from app.config import get_settings
+from app.scripts.demo_safety import require_local_database
 
 
 # ─── Demo Data ────────────────────────────────────────────────────────────────
@@ -27,9 +31,9 @@ SUBJECTS = [
 ]
 
 TEACHERS = [
-    {"name": "Dr. Priya Sharma", "email": "priya@school.com", "password": "teacher123", "subject": "Mathematics", "employee_id": "EMP101"},
-    {"name": "Prof. Arjun Mehta", "email": "arjun@school.com", "password": "teacher123", "subject": "Physics", "employee_id": "EMP102"},
-    {"name": "Ms. Neha Kapoor",  "email": "neha@school.com",  "password": "teacher123", "subject": "Computer Science", "employee_id": "EMP103"},
+    {"name": "Dr. Priya Sharma", "email": "priya@school.com", "subject": "Mathematics", "employee_id": "EMP101"},
+    {"name": "Prof. Arjun Mehta", "email": "arjun@school.com", "subject": "Physics", "employee_id": "EMP102"},
+    {"name": "Ms. Neha Kapoor",  "email": "neha@school.com",  "subject": "Computer Science", "employee_id": "EMP103"},
 ]
 
 QUESTION_PAPERS = [
@@ -150,7 +154,10 @@ async def clear_demo_data():
     print("Cleared existing demo data.")
 
 
-async def seed():
+async def seed(allow_demo_data: bool = False):
+    if not allow_demo_data:
+        raise ValueError("Pass --allow-demo-data to seed disposable records into local MongoDB")
+    require_local_database(get_settings().MONGODB_URL)
     await init_db()
     await clear_demo_data()
 
@@ -168,7 +175,7 @@ async def seed():
         user = User(
             name=t["name"],
             email=t["email"],
-            password=get_password_hash(t["password"]),
+            password=get_password_hash(secrets.token_urlsafe(24)),  # unique, undisclosed demo password
             role="teacher",
         )
         await user.insert()
@@ -274,12 +281,21 @@ async def seed():
     print(f"Teachers   : {len(TEACHERS)}")
     print(f"Papers     : {len(QUESTION_PAPERS)}")
     print(f"Students   : {total_sheets}")
-    print("\nTeacher Logins (password: teacher123):")
-    for t in TEACHERS:
-        print(f"  {t['email']}  ->  {t['subject']}")
-    print("\nAdmin Login: admin@admin.com / admin123")
-    print("Done!")
+    print("Demo records created with unique undisclosed account passwords.")
+    print("No administrator account was created.")
 
 
 if __name__ == "__main__":
-    asyncio.run(seed())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--allow-demo-data", action="store_true",
+        help="explicitly allow disposable demo records in localhost MongoDB only",
+    )
+    arguments = parser.parse_args()
+    if not arguments.allow_demo_data:
+        parser.error("pass --allow-demo-data; remote/Atlas MongoDB targets are refused")
+    try:
+        asyncio.run(seed(allow_demo_data=True))
+    except ValueError as exc:
+        print(f"Demo seeding refused: {exc}", file=sys.stderr)
+        raise SystemExit(1)

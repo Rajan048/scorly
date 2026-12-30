@@ -86,8 +86,8 @@ Rules:
             raw = re.sub(r"```(?:json)?", "", raw).strip().rstrip("```").strip()
         return json.loads(raw)
 
-    except Exception as e:
-        print(f"AI answer extraction failed, falling back to regex: {e}")
+    except Exception:
+        logging.getLogger(__name__).warning("AI answer extraction failed, falling back to regex")
         return extract_student_answers_regex(text)
 
 

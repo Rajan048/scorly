@@ -1,6 +1,9 @@
 """PDF and image text extraction using pdfplumber and Gemini API."""
+import logging
 from pathlib import Path
 from app.config import get_settings
+
+logger = logging.getLogger(__name__)
 
 try:
     import pdfplumber
@@ -27,14 +30,14 @@ async def extract_text_with_ai(image: 'Image.Image') -> str:
         try:
             response = await model.generate_content_async([prompt, image])
             return response.text.strip()
-        except Exception as e:
-            print(f"Gemini Vision extraction failed: {e}")
+        except Exception:
+            logger.warning("Gemini Vision extraction failed")
             # fallback sync 
             try:
                  response = model.generate_content([prompt, image])
                  return response.text.strip()
-            except Exception as ex:
-                 print(f"Gemini sync fallback failed: {ex}")
+            except Exception:
+                 logger.warning("Gemini sync fallback failed")
                  return ""
     elif settings.AI_PROVIDER == "nvidia" and settings.NVIDIA_API_KEY:
         import base64
@@ -71,12 +74,8 @@ async def extract_text_with_ai(image: 'Image.Image') -> str:
                 ]
             )
             return response.choices[0].message.content.strip()
-        except Exception as e:
-            import traceback
-            with open("ocr_error.txt", "w") as f:
-                f.write(f"Nvidia Vision Exception: {str(e)}\n")
-                traceback.print_exc(file=f)
-            print(f"NVIDIA Vision extraction failed: {e}")
+        except Exception:
+            logger.warning("NVIDIA Vision extraction failed")
             return ""
     return ""
 
@@ -108,13 +107,13 @@ async def extract_pdf_text_async(file_path: str) -> str:
                 pil_img = PILImage.open(io.BytesIO(img_bytes)).convert("RGB")
                 ai_text = await extract_text_with_ai(pil_img)
                 if ai_text:
-                    print(f"PyMuPDF OCR page {page_num+1}: {len(ai_text)} chars")
+                    logger.info("PyMuPDF OCR page %d: %d chars", page_num + 1, len(ai_text))
                     return ai_text
                 else:
-                    print(f"AI OCR returned empty for page {page_num+1}")
+                    logger.info("AI OCR returned empty for page %d", page_num + 1)
                     return ""
-            except Exception as e:
-                print(f"PyMuPDF render failed page {page_num+1}: {e}")
+            except Exception:
+                logger.warning("PyMuPDF render failed on page %d", page_num + 1)
                 return ""
 
         tasks = [process_page(i, doc[i]) for i in range(len(doc))]
@@ -125,9 +124,9 @@ async def extract_pdf_text_async(file_path: str) -> str:
         return extracted_text.strip()
 
     except ImportError:
-        print("PyMuPDF not installed, falling back to pdfplumber")
-    except Exception as e:
-        print(f"PyMuPDF failed: {e}, falling back to pdfplumber")
+        logger.info("PyMuPDF not installed, falling back to pdfplumber")
+    except Exception:
+        logger.warning("PyMuPDF failed, falling back to pdfplumber")
 
     # Fallback: pdfplumber text-only extraction
     if HAS_PDFPLUMBER:
@@ -137,8 +136,8 @@ async def extract_pdf_text_async(file_path: str) -> str:
                     text = page.extract_text()
                     if text:
                         extracted_text += text + "\n"
-        except Exception as e:
-            print(f"pdfplumber failed: {e}")
+        except Exception:
+            logger.warning("pdfplumber failed to extract PDF text")
 
     return extracted_text.strip()
 
@@ -159,10 +158,6 @@ async def extract_text_from_file_async(file_path: str) -> str:
                 img.close()
                 result = await extract_text_with_ai(rgb_im)
                 return result
-            except Exception as e:
-                import traceback
-                with open("ocr_error.txt", "w") as f:
-                    f.write(f"Image processing exception: {str(e)}\n")
-                    traceback.print_exc(file=f)
-                print(f"Image processing failed: {e}")
+            except Exception:
+                logger.warning("Image processing failed")
     return ""

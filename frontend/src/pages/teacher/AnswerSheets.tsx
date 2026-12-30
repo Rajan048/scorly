@@ -142,6 +142,11 @@ export default function AnswerSheets() {
             </option>
           ))}
         </select>
+        {!loading && papers.length === 0 && (
+          <p className="text-slate-500 text-sm mt-3">
+            No question papers created. Create one before uploading answer sheets.
+          </p>
+        )}
       </div>
 
       {selectedPaper && (

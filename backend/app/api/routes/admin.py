@@ -32,7 +32,8 @@ async def list_teachers(user: dict = Depends(require_role(["admin"]))):
 @router.post("/teachers", response_model=TeacherResponse)
 async def create_teacher(data: TeacherCreate, user: dict = Depends(require_role(["admin"]))):
     """Create a new teacher account."""
-    if await User.find_one(User.email == data.email):
+    clean_email = data.email.strip().lower()
+    if await User.find_one(User.email == clean_email):
         raise HTTPException(status_code=400, detail="Email already registered")
 
     if await Teacher.find_one(Teacher.employee_id == data.employee_id):
@@ -40,7 +41,7 @@ async def create_teacher(data: TeacherCreate, user: dict = Depends(require_role(
 
     user_obj = User(
         name=data.name,
-        email=data.email,
+        email=clean_email,
         password=get_password_hash(data.password),
         role="teacher",
     )
@@ -49,7 +50,7 @@ async def create_teacher(data: TeacherCreate, user: dict = Depends(require_role(
     teacher = Teacher(
         user_id=user_obj.id,
         name=data.name,
-        email=data.email,
+        email=clean_email,
         subject=data.subject,
         employee_id=data.employee_id,
     )
@@ -121,7 +122,7 @@ async def get_reports(user: dict = Depends(require_role(["admin"]))):
     for e in evals:
         if e.similarity_scores:
             all_scores.extend(e.similarity_scores.values())
-    avg_ai_score = sum(all_scores) / len(all_scores) if all_scores else 0.85
+    avg_ai_score = sum(all_scores) / len(all_scores) if all_scores else 0.0
 
     total_teachers = await Teacher.count()
 

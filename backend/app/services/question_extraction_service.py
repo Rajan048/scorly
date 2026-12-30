@@ -1,6 +1,9 @@
 """Service for extracting questions from raw text using AI."""
 import json
+import logging
 from ..config import get_settings
+
+logger = logging.getLogger(__name__)
 from typing import Dict, Any
 
 
@@ -60,7 +63,7 @@ Exam Paper Text:
         )
         content = response.choices[0].message.content
     else:
-        raise ValueError("No valid AI provider configured in .env")
+        raise ValueError("No valid AI provider configured")
         
     # Strip markdown if any
     content = content.strip()
@@ -71,6 +74,6 @@ Exam Paper Text:
         
     try:
         return json.loads(content)
-    except Exception as e:
-        print(f"Failed to parse JSON: {content}")
-        raise ValueError(f"Failed to parse AI response into JSON. Response: {content[:100]}...")
+    except Exception:
+        logger.warning("Failed to parse AI response as JSON")
+        raise ValueError("Failed to parse AI response into JSON.")

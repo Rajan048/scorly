@@ -1,0 +1,11 @@
+export { createApp, type AppDependencies } from './app.js';
+export { AuthService, BcryptPasswordService, requireAuth, requireRole } from './auth/index.js';
+export { UserModel, USER_ROLES, USER_STATUSES } from './models/user.js';
+export { InstitutionModel, INSTITUTION_STATUSES } from './models/institution.js';
+export { MongooseAuthRepository, buildTenantUserFilter } from './auth/mongoose-auth-repository.js';
+export { config, parseEnvironment, type AppConfig } from './config/env.js';
+export { closeDatabase, connectDatabase, isDatabaseReady } from './db/mongoose.js';
+export { issueAccessToken, verifyAccessToken, TokenVerificationError } from './lib/jwt.js';
+export { AppError } from './middleware/app-error.js';
+export { validateRequest, type RequestSchemas } from './middleware/validate-request.js';
+export type { InstitutionId, RequestContext, TenantContext } from './types/tenant-context.js';

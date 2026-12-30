@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Mail, Phone, MapPin, Send, CheckCircle, Loader2, MessageSquare, Clock } from 'lucide-react'
-import emailjs from '@emailjs/browser'
+import { api } from '../../services/api'
 import Navbar from './Navbar'
 import Footer from './Footer'
 import { usePageTitle } from '../../hooks/usePageTitle'
@@ -44,40 +44,15 @@ export default function ContactPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setLoading(true)
-
-    const serviceId = import.meta.env.VITE_EMAILJS_SERVICE_ID
-    const templateId = import.meta.env.VITE_EMAILJS_TEMPLATE_ID
-    const publicKey = import.meta.env.VITE_EMAILJS_PUBLIC_KEY
-
-    if (serviceId && templateId && publicKey) {
-      try {
-        await emailjs.send(
-          serviceId,
-          templateId,
-          {
-            name: form.name,
-            from_name: form.name,
-            email: form.email,
-            from_email: form.email,
-            subject: form.subject,
-            message: form.message,
-          },
-          publicKey
-        )
-        setSent(true)
-        showSuccess('Message sent successfully! We will get back to you within 24 hours.')
-      } catch (err) {
-        console.error('Failed to send email:', err)
-        const errMsg = (err as any)?.text || (err as any)?.message || JSON.stringify(err)
-        showError('Failed to send message: ' + errMsg)
-      }
-    } else {
-      // Fallback simulation
-      await new Promise((r) => setTimeout(r, 1500))
+    try {
+      await api.post('/api/contact', form)
       setSent(true)
       showSuccess('Message sent successfully! We will get back to you within 24 hours.')
+    } catch {
+      showError('Message delivery is temporarily unavailable. Please try again later.')
+    } finally {
+      setLoading(false)
     }
-    setLoading(false)
   }
 
   return (
