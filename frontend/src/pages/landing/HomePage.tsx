@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import {
-  Brain, Zap, ShieldCheck, BarChart3, FileText, Users,
-  ArrowRight, CheckCircle, Star, ChevronRight
+  Brain, Zap, ShieldCheck, BarChart3,
+  ArrowRight, Star, ChevronRight
 } from 'lucide-react'
 import Navbar from './Navbar'
 import Footer from './Footer'

@@ -113,6 +113,12 @@ const EnvironmentSchema = z.object({
   ),
   EVALUATION_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1000).max(300000).default(120000),
   EVALUATION_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
+  PASSWORD_RESET_OTP_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(600),
+  PASSWORD_RESET_OTP_LENGTH: z.coerce.number().int().min(6).max(8).default(6),
+  PASSWORD_RESET_OTP_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(20).default(5),
+  PASSWORD_RESET_OTP_MAX_RESENDS: z.coerce.number().int().min(1).max(20).default(5),
+  PASSWORD_RESET_OTP_RESEND_WINDOW_SECONDS: z.coerce.number().int().min(60).max(86400).default(900),
+  PASSWORD_RESET_OTP_MIN_RESEND_INTERVAL_SECONDS: z.coerce.number().int().min(0).max(3600).default(60),
 });
 
 export type AppConfig = {
@@ -135,6 +141,12 @@ export type AppConfig = {
   internalServiceSecret: string | undefined;
   evaluationRequestTimeoutMs: number;
   evaluationMaxRetries: number;
+  passwordResetOtpTtlSeconds: number;
+  passwordResetOtpLength: number;
+  passwordResetOtpMaxAttempts: number;
+  passwordResetOtpMaxResends: number;
+  passwordResetOtpResendWindowSeconds: number;
+  passwordResetOtpMinResendIntervalSeconds: number;
 };
 
 export function parseEnvironment(source: Record<string, string | undefined>): AppConfig {
@@ -167,6 +179,12 @@ export function parseEnvironment(source: Record<string, string | undefined>): Ap
     internalServiceSecret: parsed.data.INTERNAL_SERVICE_SECRET,
     evaluationRequestTimeoutMs: parsed.data.EVALUATION_REQUEST_TIMEOUT_MS,
     evaluationMaxRetries: parsed.data.EVALUATION_MAX_RETRIES,
+    passwordResetOtpTtlSeconds: parsed.data.PASSWORD_RESET_OTP_TTL_SECONDS,
+    passwordResetOtpLength: parsed.data.PASSWORD_RESET_OTP_LENGTH,
+    passwordResetOtpMaxAttempts: parsed.data.PASSWORD_RESET_OTP_MAX_ATTEMPTS,
+    passwordResetOtpMaxResends: parsed.data.PASSWORD_RESET_OTP_MAX_RESENDS,
+    passwordResetOtpResendWindowSeconds: parsed.data.PASSWORD_RESET_OTP_RESEND_WINDOW_SECONDS,
+    passwordResetOtpMinResendIntervalSeconds: parsed.data.PASSWORD_RESET_OTP_MIN_RESEND_INTERVAL_SECONDS,
   };
 }
 

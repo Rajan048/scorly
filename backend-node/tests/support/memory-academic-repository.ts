@@ -10,6 +10,7 @@ import type {
   InstitutionProfile,
   InstitutionProfileUpdate,
   QuestionCreate,
+  QuestionImportInput,
   QuestionPaperCreate,
   QuestionPaperRecord,
   QuestionPaperUpdate,
@@ -27,7 +28,7 @@ export class MemoryAcademicRepository implements AcademicRepository {
   readonly institutions = new Map<string, InstitutionProfile>();
   readonly subjects = new Map<string, SubjectRecord>();
   readonly exams = new Map<string, ExamRecord & { normalizedName: string }>();
-  readonly papers = new Map<string, QuestionPaperRecord & { normalizedTitle: string }>();
+  readonly papers = new Map<string, QuestionPaperRecord & { normalizedTitle: string; importSha256?: string }>();
   readonly questions = new Map<string, QuestionRecord>();
 
   seedInstitution(input: { id?: string; name: string; slug: string; status?: 'active' | 'suspended' }): InstitutionProfile {
@@ -210,6 +211,13 @@ export class MemoryAcademicRepository implements AcademicRepository {
       .map(stripPaperInternal);
   }
 
+  async hasImportedPaper(scope: AcademicScope, examId: string, importSha256: string): Promise<boolean> {
+    return [...this.papers.values()].some((paper) =>
+      paper.institutionId === scope.institutionId
+      && paper.examId === examId
+      && paper.importSha256 === importSha256);
+  }
+
   async getQuestionPaper(id: string, scope: AcademicScope, forWrite = false): Promise<QuestionPaperRecord | null> {
     if (!isValidId(id)) return null;
     const paper = this.papers.get(id);
@@ -249,6 +257,75 @@ export class MemoryAcademicRepository implements AcademicRepository {
       updatedAt: now,
     };
     this.papers.set(paper.id, paper);
+    return stripPaperInternal(paper);
+  }
+
+  async importQuestionPaper(
+    scope: AcademicScope,
+    input: QuestionPaperCreate & { importSha256: string; questions: QuestionImportInput[] },
+  ): Promise<QuestionPaperRecord> {
+    if (input.questions.length === 0 || input.questions.length > 200) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Imported question count must be between 1 and 200');
+    }
+    const totalQuestionMarks = roundMarks(input.questions.reduce((sum, q) => sum + q.marks, 0));
+    if (totalQuestionMarks !== roundMarks(input.maxMarks)) {
+      throw new AppError(422, 'MARKS_MISMATCH', 'Question marks must equal the paper maximum', {
+        expected: roundMarks(input.maxMarks),
+        extracted: totalQuestionMarks,
+      });
+    }
+    if (!isValidId(input.examId) || !isValidId(input.subjectId)) {
+      throw new AppError(404, 'RELATED_RESOURCE_NOT_FOUND', 'A related resource was not found');
+    }
+    const exam = this.exams.get(input.examId);
+    const subject = await this.getSubject(input.subjectId, scope);
+    if (!exam || !this.isExamVisible(exam, scope, false) || exam.status === 'cancelled' || !subject || exam.subjectId !== subject.id) {
+      throw new AppError(404, 'RELATED_RESOURCE_NOT_FOUND', 'A related resource was not found');
+    }
+    const normalizedTitle = normalizeName(input.title);
+    const duplicate = [...this.papers.values()].some((p) =>
+      p.institutionId === scope.institutionId && p.examId === exam.id
+      && (p.normalizedTitle === normalizedTitle || p.importSha256 === input.importSha256));
+    if (duplicate) {
+      throw new AppError(409, 'DUPLICATE_IMPORT', 'This question paper has already been imported');
+    }
+    exam.paperCount += 1;
+    const now = new Date();
+    const paper: QuestionPaperRecord & { normalizedTitle: string; importSha256: string } = {
+      id: new Types.ObjectId().toString(),
+      institutionId: scope.institutionId,
+      examId: exam.id,
+      subjectId: subject.id,
+      title: input.title.trim(),
+      normalizedTitle,
+      importSha256: input.importSha256,
+      maxMarks: roundMarks(input.maxMarks),
+      totalQuestionMarks,
+      questionCount: input.questions.length,
+      status: 'draft',
+      publishedAt: null,
+      createdBy: scope.actorId,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.papers.set(paper.id, paper);
+    input.questions.forEach((question, index) => {
+      const id = new Types.ObjectId().toString();
+      this.questions.set(id, {
+        id,
+        institutionId: scope.institutionId,
+        questionPaperId: paper.id,
+        text: question.text.trim(),
+        type: question.type ?? 'short_answer',
+        marks: roundMarks(question.marks),
+        expectedAnswer: question.expectedAnswer?.trim() || null,
+        options: [],
+        order: index + 1,
+        createdBy: scope.actorId,
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
     return stripPaperInternal(paper);
   }
 
@@ -430,7 +507,7 @@ function stripExamInternal(exam: ExamRecord & { normalizedName?: string }): Exam
   return rest;
 }
 
-function stripPaperInternal(paper: QuestionPaperRecord & { normalizedTitle?: string }): QuestionPaperRecord {
-  const { normalizedTitle: _ignored, ...rest } = paper;
+function stripPaperInternal(paper: QuestionPaperRecord & { normalizedTitle?: string; importSha256?: string }): QuestionPaperRecord {
+  const { normalizedTitle: _ignored, importSha256: _hash, ...rest } = paper;
   return rest;
 }

@@ -1,11 +1,10 @@
-# Simple starter script for Scorely project
-# Run this script from PowerShell (Windows)
-# It launches the backend (FastAPI) and the frontend (Vite) simultaneously.
+# Simple local development starter for Scorely.
+# Starts FastAPI AI, Node primary business API, and Vite frontend.
 
-# Navigate to backend, activate venv, and start FastAPI
-Start-Process -FilePath "powershell" -ArgumentList "-NoExit", "-Command", "Set-Location 'D:\ai_evaluation-main\backend'; if (-not (Test-Path .\\venv)) { python -m venv venv }; .\\venv\\Scripts\\Activate.ps1; uvicorn app.main:app --host 0.0.0.0 --port 8000" -WorkingDirectory "D:\ai_evaluation-main\backend"
+Start-Process -FilePath "powershell" -ArgumentList "-NoExit", "-Command", "Set-Location 'D:\ai_evaluation-main\backend'; if (-not (Test-Path .\venv)) { python -m venv venv }; .\venv\Scripts\Activate.ps1; uvicorn app.main:app --host 127.0.0.1 --port 8000" -WorkingDirectory "D:\ai_evaluation-main\backend"
 
-# Navigate to frontend and start Vite dev server (exposed on host)
+Start-Process -FilePath "powershell" -ArgumentList "-NoExit", "-Command", "Set-Location 'D:\ai_evaluation-main\backend-node'; npm install; npm run dev" -WorkingDirectory "D:\ai_evaluation-main\backend-node"
+
 Start-Process -FilePath "powershell" -ArgumentList "-NoExit", "-Command", "Set-Location 'D:\ai_evaluation-main\frontend'; npm install; npm run dev -- --host" -WorkingDirectory "D:\ai_evaluation-main\frontend"
 
-Write-Host "Both backend and frontend have been launched in separate windows."
+Write-Host "FastAPI (8000), Node API (8001), and Vite frontend have been launched."

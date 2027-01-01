@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useParams, Link } from 'react-router-dom'
-import { api } from '../../services/api'
+import { api, getApiData, getApiErrorMessage } from '../../services/api'
 import { useToast } from '../../context/ToastContext'
 import { ChevronLeft, Loader2, Edit2, Save, X } from 'lucide-react'
 
@@ -8,16 +8,19 @@ interface Question {
   id: string
   text: string
   marks: number
-  ref_answer: string | null
+  expectedAnswer: string | null
+  order: number
 }
 
 interface QuestionPaper {
   id: string
-  subject: string
-  exam_name: string
-  total_marks: number
-  num_questions: number
-  file_path?: string
+  title: string
+  subjectId: string
+  examId: string
+  maxMarks: number
+  totalQuestionMarks: number
+  questionCount: number
+  status: 'draft' | 'published'
   questions: Question[]
 }
 
@@ -39,11 +42,16 @@ export default function QuestionPaperDetail() {
     setLoading(true)
     setLoadError('')
     try {
-      const res = await api.get(`/api/teacher/question-papers/${paperId}`)
-      setPaper(res.data)
+      const [paperRes, questionsRes] = await Promise.all([
+        api.get(`/api/academic/question-papers/${paperId}`),
+        api.get(`/api/academic/question-papers/${paperId}/questions`),
+      ])
+      const paperPayload = getApiData<{ questionPaper: Omit<QuestionPaper, 'questions'> }>(paperRes)
+      const questionPayload = getApiData<{ questions: Question[] }>(questionsRes)
+      setPaper({ ...paperPayload.questionPaper, questions: questionPayload.questions ?? [] })
     } catch (err: any) {
       setPaper(null)
-      const msg = err.response?.data?.detail || 'Failed to load question paper details.'
+      const msg = getApiErrorMessage(err, 'Failed to load question paper details.')
       setLoadError(msg)
       showError(msg)
     } finally {
@@ -76,19 +84,15 @@ export default function QuestionPaperDetail() {
     }
     setSaving(true)
     try {
-      const payload = {
-        questions: editedQuestions.map(q => ({
-          id: q.id,
-          question_text: q.text,
-          marks: q.marks
-        }))
-      }
-      await api.put(`/api/teacher/question-papers/${paper.id}/questions`, payload)
+      await Promise.all(editedQuestions.map((q) => api.patch(
+        `/api/academic/question-papers/${paper.id}/questions/${q.id}`,
+        { text: q.text, marks: q.marks, order: q.order },
+      )))
       await loadPaper(paper.id)
       setIsEditing(false)
       showSuccess('Questions and marks updated successfully!')
     } catch (err: any) {
-      showError(err.response?.data?.detail || 'Failed to update questions')
+      showError(getApiErrorMessage(err, 'Failed to update questions'))
     } finally {
       setSaving(false)
     }
@@ -141,8 +145,8 @@ export default function QuestionPaperDetail() {
           <ChevronLeft size={24} />
         </Link>
         <div>
-          <h1 className="font-display text-2xl font-bold text-slate-900">{paper.exam_name}</h1>
-          <p className="text-slate-500">{paper.subject} • {paper.total_marks} marks</p>
+          <h1 className="font-display text-2xl font-bold text-slate-900">{paper.title}</h1>
+          <p className="text-slate-500">{paper.status} • {paper.maxMarks} marks</p>
         </div>
       </div>
 
@@ -228,10 +232,10 @@ export default function QuestionPaperDetail() {
                     <span className="text-slate-400 text-sm">({q.marks} marks)</span>
                   </div>
                   <p className="text-slate-800 font-medium mb-3">{q.text}</p>
-                  {q.ref_answer && (
+                  {q.expectedAnswer && (
                     <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200/80">
                       <p className="text-[10px] uppercase tracking-wider font-bold text-slate-400 mb-1.5">AI Reference Answer</p>
-                      <p className="text-slate-655 text-sm whitespace-pre-wrap text-slate-600">{q.ref_answer}</p>
+                      <p className="text-slate-655 text-sm whitespace-pre-wrap text-slate-600">{q.expectedAnswer}</p>
                     </div>
                   )}
                 </div>

@@ -5,6 +5,7 @@ import request from 'supertest';
 import { AcademicService } from '../src/academic/service.js';
 import { validateUploadedDocument } from '../src/answer-sheets/file-validation.js';
 import { AnswerSheetService } from '../src/answer-sheets/service.js';
+import type { AnswerSheetUpdateInput } from '../src/answer-sheets/types.js';
 import { createApp } from '../src/app.js';
 import { AuthService } from '../src/auth/auth-service.js';
 import { resetRateLimitsForTests } from '../src/middleware/rate-limit.js';
@@ -175,10 +176,27 @@ test('valid PDF, JPEG, and PNG uploads store Cloudinary metadata and support CRU
   const updateRes = await request(app)
     .patch(`/api/answer-sheets/${pdfSheet.id}`)
     .set('Authorization', `Bearer ${teacherToken}`)
-    .send({ studentName: 'Aarav S.', submissionStatus: 'processed' });
+    .send({ studentName: 'Aarav S.' });
   assert.equal(updateRes.status, 200);
   assert.equal(updateRes.body.data.answerSheet.studentName, 'Aarav S.');
-  assert.equal(updateRes.body.data.answerSheet.submissionStatus, 'processed');
+  assert.equal(updateRes.body.data.answerSheet.submissionStatus, 'uploaded');
+
+  // Clients cannot modify evaluation-owned status or error fields
+  const statusPatch = await request(app)
+    .patch(`/api/answer-sheets/${pdfSheet.id}`)
+    .set('Authorization', `Bearer ${teacherToken}`)
+    .send({ submissionStatus: 'processed' });
+  assert.equal(statusPatch.status, 400);
+  const errorPatch = await request(app)
+    .patch(`/api/answer-sheets/${pdfSheet.id}`)
+    .set('Authorization', `Bearer ${adminToken}`)
+    .send({ processingError: 'manually injected' });
+  assert.equal(errorPatch.status, 400);
+  const afterPatch = await request(app)
+    .get(`/api/answer-sheets/${pdfSheet.id}`)
+    .set('Authorization', `Bearer ${teacherToken}`);
+  assert.equal(afterPatch.body.data.answerSheet.submissionStatus, 'uploaded');
+  assert.equal(afterPatch.body.data.answerSheet.processingError, null);
 
   // Admin deletes answer sheet -> cleans up Cloudinary asset
   const delRes = await request(app)
@@ -412,4 +430,43 @@ test('AnswerSheetModel enforces tenant isolation, isolated collection name, and 
     },
   });
   await assert.rejects(missingTenant.validate(), /institutionId/);
+});
+
+test('answer sheet repository ignores client-supplied lifecycle fields even when schema is bypassed', async () => {
+  const { sheetRepo, instAId, teacherA1, adminA, examA, paperA } = await setup();
+  const scope = { institutionId: instAId, actorId: teacherA1.id, role: 'teacher' as const };
+  const sheet = await sheetRepo.create(scope, {
+    examId: examA.id,
+    questionPaperId: paperA.id,
+    subjectId: paperA.subjectId,
+    studentName: 'Student',
+    storage: {
+      provider: 'cloudinary',
+      publicId: 'test-public-id',
+      assetId: null,
+      resourceType: 'raw',
+      format: 'pdf',
+      bytes: 10,
+      deliveryType: 'authenticated',
+      originalFilename: 'sheet.pdf',
+      safeFilename: 'sheet_1.pdf',
+      mimeType: 'application/pdf',
+      sha256: 'a'.repeat(64),
+    },
+  });
+  assert.equal(sheet.submissionStatus, 'uploaded');
+
+  const forgedUpdate = {
+    studentName: 'Renamed Student',
+    submissionStatus: 'processed',
+    processingError: 'forged error',
+  } as unknown as AnswerSheetUpdateInput;
+  const updated = await sheetRepo.update(sheet.id, {
+    institutionId: instAId,
+    actorId: adminA.id,
+    role: 'institution_admin',
+  }, forgedUpdate);
+  assert.equal(updated?.studentName, 'Renamed Student');
+  assert.equal(updated?.submissionStatus, 'uploaded');
+  assert.equal(updated?.processingError, null);
 });

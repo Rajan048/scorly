@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api } from '../services/api'
+import { api, getApiErrorMessage } from '../services/api'
 import { Mail, Loader2, ArrowLeft } from 'lucide-react'
 import { usePageTitle } from '../hooks/usePageTitle'
 import { useToast } from '../context/ToastContext'
@@ -23,7 +23,7 @@ export default function ForgotPassword() {
       setSent(true)
       showSuccess('Password reset OTP sent to your email!')
     } catch (err: any) {
-      const msg = err.response?.data?.detail || 'Failed to send OTP. Please verify your email address and try again.'
+      const msg = getApiErrorMessage(err, 'Failed to send OTP. Please verify your email address and try again.')
       setError(msg)
       showError(msg)
     } finally {

@@ -1,5 +1,4 @@
 """Authenticated internal evaluation endpoint for Node.js orchestration."""
-import hmac
 import ipaddress
 import logging
 import os
@@ -15,6 +14,7 @@ from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from app.config import get_settings
+from app.core.internal_auth import verify_internal_secret as _verify_internal_secret
 from app.services.evaluation_service import evaluate_answer
 from app.services.student_answer_parser import extract_student_answers_ai
 from app.utils.file_utils import has_allowed_magic_bytes
@@ -146,13 +146,6 @@ def _download_document_to_temp(document_url: str, doc_format: str, max_bytes: in
         if os.path.exists(tmp_path):
             os.unlink(tmp_path)
         raise HTTPException(status_code=502, detail="Failed to fetch signed document")
-
-
-def _verify_internal_secret(provided_secret: Optional[str], configured_secret: str) -> None:
-    if not configured_secret or len(configured_secret.strip()) < 32:
-        raise HTTPException(status_code=503, detail="Internal evaluation authentication is not configured")
-    if not provided_secret or not hmac.compare_digest(provided_secret, configured_secret):
-        raise HTTPException(status_code=401, detail="Invalid internal service credentials")
 
 
 @router.post("/evaluate", response_model=InternalEvaluateResponse)

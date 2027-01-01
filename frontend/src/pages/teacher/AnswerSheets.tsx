@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { api } from '../../services/api'
+import { api, getApiData, getApiErrorMessage } from '../../services/api'
 import { useToast } from '../../context/ToastContext'
 import {
   Upload,
@@ -10,16 +10,18 @@ import {
 
 interface QuestionPaper {
   id: string
-  subject: string
-  exam_name: string
-  total_marks: number
+  title: string
+  subjectId: string
+  examId: string
+  maxMarks: number
 }
 
-interface EvaluationResult {
+interface AnswerSheet {
   id: string
-  student_name: string
-  total_marks: number
-  created_at: string
+  studentName: string
+  studentRoll: string | null
+  submissionStatus: 'uploaded' | 'processing' | 'processed' | 'failed'
+  createdAt: string
 }
 
 export default function AnswerSheets() {
@@ -27,7 +29,7 @@ export default function AnswerSheets() {
   const [searchParams] = useSearchParams()
   const paperId = searchParams.get('paper')
   const [papers, setPapers] = useState<QuestionPaper[]>([])
-  const [sheets, setSheets] = useState<EvaluationResult[]>([])
+  const [sheets, setSheets] = useState<AnswerSheet[]>([])
   const [selectedPaper, setSelectedPaper] = useState<string | null>(paperId || null)
   const [loading, setLoading] = useState(true)
   const [uploading, setUploading] = useState(false)
@@ -49,12 +51,13 @@ export default function AnswerSheets() {
 
   const loadPapers = async () => {
     try {
-      const res = await api.get('/api/teacher/question-papers')
-      setPapers(res.data)
-      if (!selectedPaper && res.data.length) setSelectedPaper(res.data[0].id)
+      const res = await api.get('/api/academic/question-papers')
+      const payload = getApiData<{ questionPapers: QuestionPaper[] }>(res)
+      setPapers(payload.questionPapers ?? [])
+      if (!selectedPaper && payload.questionPapers?.length) setSelectedPaper(payload.questionPapers[0].id)
     } catch (err: any) {
       setPapers([])
-      showError(err.response?.data?.detail || 'Failed to load question papers. Please try again.')
+      showError(getApiErrorMessage(err, 'Failed to load question papers. Please try again.'))
     } finally {
       setLoading(false)
     }
@@ -62,11 +65,12 @@ export default function AnswerSheets() {
 
   const loadSheets = async (id: string) => {
     try {
-      const res = await api.get(`/api/teacher/evaluation-reports/${id}`)
-      setSheets(res.data)
+      const res = await api.get('/api/answer-sheets', { params: { questionPaperId: id } })
+      const payload = getApiData<{ answerSheets: AnswerSheet[] }>(res)
+      setSheets(payload.answerSheets ?? [])
     } catch (err: any) {
       setSheets([])
-      showError(err.response?.data?.detail || 'Failed to load evaluated answer sheets.')
+      showError(getApiErrorMessage(err, 'Failed to load answer sheets.'))
     }
   }
 
@@ -86,17 +90,28 @@ export default function AnswerSheets() {
     }
     setUploading(true)
     try {
-      const fd = new FormData()
-      fd.append('question_paper_id', selectedPaper.toString())
-      files.forEach((f) => fd.append('files', f))
-      await api.post('/api/teacher/upload-answer-sheets', fd, {
-        timeout: 180000 // 3 minutes for AI evaluation
-      })
+      const paper = papers.find((item) => item.id === selectedPaper)
+      if (!paper) throw new Error('Selected question paper is no longer available')
+      for (const file of files) {
+        const fd = new FormData()
+        fd.append('examId', paper.examId)
+        fd.append('questionPaperId', paper.id)
+        fd.append('studentName', file.name.replace(/\.[^.]+$/, '') || 'Student')
+        fd.append('file', file)
+        const uploadRes = await api.post('/api/answer-sheets', fd, {
+          timeout: 180000,
+          headers: { 'Content-Type': 'multipart/form-data' },
+        })
+        const uploadPayload = getApiData<{ answerSheet: AnswerSheet }>(uploadRes)
+        await api.post('/api/evaluations', {
+          answerSheetId: uploadPayload.answerSheet.id,
+        })
+      }
       setFiles([])
-      showSuccess('Answer sheets uploaded and evaluated successfully!')
+      showSuccess('Answer sheets uploaded and evaluation jobs submitted.')
       loadSheets(selectedPaper)
     } catch (err: any) {
-      const msg = err.response?.data?.detail || 'Upload failed. The AI evaluation may have timed out — please try again.'
+      const msg = getApiErrorMessage(err, 'Upload or evaluation submission failed. Please try again.')
       setUploadError(msg)
       showError(msg)
     } finally {
@@ -138,7 +153,7 @@ export default function AnswerSheets() {
           <option value="">-- Select --</option>
           {papers.map((p) => (
             <option key={p.id} value={p.id}>
-              {p.exam_name} ({p.subject})
+              {p.title} ({p.maxMarks} marks)
             </option>
           ))}
         </select>
@@ -239,12 +254,12 @@ export default function AnswerSheets() {
                       </tr>
                     ) : sheets.map((s) => (
                       <tr key={s.id} className="hover:bg-slate-50/50 transition">
-                        <td className="py-3 px-4 text-slate-800 font-semibold">{s.student_name}</td>
+                        <td className="py-3 px-4 text-slate-800 font-semibold">{s.studentName}</td>
                         <td className="py-3 px-4 text-slate-500 text-sm">
-                          {new Date(s.created_at).toLocaleDateString()}
+                          {new Date(s.createdAt).toLocaleDateString()}
                         </td>
-                        <td className="py-3 px-4 text-primary-600 font-bold">
-                          {s.total_marks.toFixed(2)}
+                        <td className="py-3 px-4 text-slate-600 font-semibold">
+                          {s.submissionStatus}
                         </td>
                         <td className="py-3 px-4">
                             <a

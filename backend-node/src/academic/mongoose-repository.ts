@@ -14,6 +14,7 @@ import type {
   InstitutionProfile,
   InstitutionProfileUpdate,
   QuestionCreate,
+  QuestionImportInput,
   QuestionPaperCreate,
   QuestionPaperRecord,
   QuestionPaperUpdate,
@@ -181,7 +182,7 @@ export class MongooseAcademicRepository implements AcademicRepository {
       const doc = await InstitutionModel.findOneAndUpdate(
         { _id: oid(institutionId) },
         { $set: values },
-        { new: true, runValidators: true },
+        { returnDocument: 'after', runValidators: true },
       ).exec();
       return doc ? toInstitution(doc) : null;
     } catch (error) {
@@ -231,7 +232,7 @@ export class MongooseAcademicRepository implements AcademicRepository {
       const doc = await SubjectModel.findOneAndUpdate(
         { _id: oid(id), ...baseTenant(scope), active: true },
         { $set: values },
-        { new: true, runValidators: true },
+        { returnDocument: 'after', runValidators: true },
       ).exec();
       return doc ? toSubject(doc) : null;
     } catch (error) {
@@ -316,7 +317,7 @@ export class MongooseAcademicRepository implements AcademicRepository {
     const doc = await ExamModel.findOneAndUpdate(examQuery(id, scope, true), {
       $set: values,
       $inc: { __v: 1 },
-    }, { new: true, runValidators: true }).exec();
+    }, { returnDocument: 'after', runValidators: true }).exec();
     return doc ? toExam(doc) : null;
   }
 
@@ -349,6 +350,16 @@ export class MongooseAcademicRepository implements AcademicRepository {
     const docs = await QuestionPaperModel.find({ ...baseTenant(scope), ...paperVisibility(scope) })
       .sort({ title: 1 }).exec();
     return docs.map(toQuestionPaper);
+  }
+
+  async hasImportedPaper(scope: AcademicScope, examId: string, importSha256: string): Promise<boolean> {
+    if (!isValidId(examId)) return false;
+    const doc = await QuestionPaperModel.findOne({
+      ...baseTenant(scope),
+      examId: oid(examId),
+      importSha256,
+    }).select('_id').lean().exec();
+    return Boolean(doc);
   }
 
   async getQuestionPaper(id: string, scope: AcademicScope, forWrite = false): Promise<QuestionPaperRecord | null> {
@@ -400,6 +411,88 @@ export class MongooseAcademicRepository implements AcademicRepository {
     }
   }
 
+  async importQuestionPaper(
+    scope: AcademicScope,
+    input: QuestionPaperCreate & { importSha256: string; questions: QuestionImportInput[] },
+  ): Promise<QuestionPaperRecord> {
+    if (!isValidId(input.examId) || !isValidId(input.subjectId)) throw invalidRelationship();
+    if (input.questions.length === 0 || input.questions.length > 200) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Imported question count must be between 1 and 200');
+    }
+    const totalQuestionMarks = roundMarks(input.questions.reduce((sum, q) => sum + q.marks, 0));
+    if (totalQuestionMarks !== roundMarks(input.maxMarks)) {
+      throw new AppError(422, 'MARKS_MISMATCH', 'Question marks must equal the paper maximum', {
+        expected: roundMarks(input.maxMarks),
+        extracted: totalQuestionMarks,
+      });
+    }
+
+    try {
+      return await mongoose.connection.transaction(async (session) => {
+        const exam = await ExamModel.findOne({
+          ...examQuery(input.examId, scope),
+          status: { $ne: 'cancelled' },
+        }).session(session).exec();
+        const subject = await SubjectModel.findOne({
+          _id: oid(input.subjectId),
+          ...baseTenant(scope),
+          active: true,
+        }).session(session).exec();
+        if (!exam || !subject || !exam.subjectId.equals(subject._id)) throw invalidRelationship();
+
+        const duplicateHash = await QuestionPaperModel.findOne({
+          ...baseTenant(scope),
+          examId: exam._id,
+          importSha256: input.importSha256,
+        }).session(session).select('_id').exec();
+        if (duplicateHash) {
+          throw new AppError(409, 'DUPLICATE_IMPORT', 'This question-paper PDF has already been imported');
+        }
+
+        const examUpdate = await ExamModel.updateOne({
+          _id: exam._id,
+          ...baseTenant(scope),
+          status: { $ne: 'cancelled' },
+        }, { $inc: { paperCount: 1, __v: 1 } }, { session }).exec();
+        if (examUpdate.modifiedCount !== 1) throw transactionConflict();
+
+        const [created] = await QuestionPaperModel.create([{
+          institutionId: oid(scope.institutionId),
+          examId: exam._id,
+          subjectId: subject._id,
+          title: input.title.trim(),
+          normalizedTitle: normalizeName(input.title),
+          maxMarks: roundMarks(input.maxMarks),
+          totalQuestionMarks,
+          questionCount: input.questions.length,
+          importSha256: input.importSha256,
+          status: 'draft',
+          createdBy: oid(scope.actorId),
+        }], { session });
+        if (!created) throw new Error('Question paper import returned no document');
+
+        await QuestionModel.create(input.questions.map((question, index) => ({
+          institutionId: oid(scope.institutionId),
+          questionPaperId: created._id,
+          text: question.text.trim(),
+          type: question.type ?? 'short_answer',
+          marks: roundMarks(question.marks),
+          expectedAnswer: question.expectedAnswer?.trim() || null,
+          options: [],
+          order: index + 1,
+          createdBy: oid(scope.actorId),
+        })), { session, ordered: true });
+
+        return toQuestionPaper(created);
+      });
+    } catch (error) {
+      if (isDuplicateKeyError(error)) {
+        throw new AppError(409, 'DUPLICATE_IMPORT', 'This question paper has already been imported');
+      }
+      throw error;
+    }
+  }
+
   async updateQuestionPaper(
     id: string,
     scope: AcademicScope,
@@ -435,7 +528,7 @@ export class MongooseAcademicRepository implements AcademicRepository {
           totalQuestionMarks: current.totalQuestionMarks,
           __v: current.__v,
           ...(scope.role === 'teacher' ? { createdBy: oid(scope.actorId) } : {}),
-        }, { $set: setValues, $inc: { __v: 1 } }, { new: true, runValidators: true, session }).exec();
+        }, { $set: setValues, $inc: { __v: 1 } }, { returnDocument: 'after', runValidators: true, session }).exec();
         return doc ? toQuestionPaper(doc) : null;
       });
     } catch (error) {
@@ -594,7 +687,7 @@ export class MongooseAcademicRepository implements AcademicRepository {
         if (input.text !== undefined) values.text = input.text.trim();
         if (input.expectedAnswer !== undefined) values.expectedAnswer = input.expectedAnswer?.trim() || null;
         const updated = await QuestionModel.findOneAndUpdate(questionFilter, { $set: values }, {
-          new: true,
+          returnDocument: 'after',
           runValidators: true,
           session,
         }).exec();

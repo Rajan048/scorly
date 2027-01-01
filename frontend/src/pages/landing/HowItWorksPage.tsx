@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Upload, Brain, BarChart3, ArrowRight, CheckCircle, FileText, Zap,
-  Loader2, Check, Download, AlertCircle, Plus, Minus, Settings
+  Loader2, Check, Download, Plus, Minus
 } from 'lucide-react'
 import Navbar from './Navbar'
 import Footer from './Footer'
@@ -228,7 +228,6 @@ export default function HowItWorksPage() {
           {/* Step Progress Tracker Tabs */}
           <div className="flex flex-wrap justify-between items-center bg-white border border-slate-200 p-4 rounded-2xl mb-10 shadow-sm gap-2">
             {steps.map((s, idx) => {
-              const Icon = s.icon
               const isActive = activeStep === idx
               return (
                 <button

@@ -15,6 +15,8 @@ export interface EvaluationJobFields {
   maxAttempts: number;
   lastErrorCode?: string | null;
   lastErrorMessage?: string | null;
+  leaseOwner?: string | null;
+  leaseExpiresAt?: Date | null;
   startedAt?: Date | null;
   completedAt?: Date | null;
   createdAt: Date;
@@ -33,6 +35,8 @@ const evaluationJobSchema = new Schema<EvaluationJobFields>({
   maxAttempts: { type: Number, required: true, min: 1, max: 10, default: 3 },
   lastErrorCode: { type: String, trim: true, maxlength: 64, default: null },
   lastErrorMessage: { type: String, trim: true, maxlength: 500, default: null },
+  leaseOwner: { type: String, trim: true, maxlength: 64, default: null },
+  leaseExpiresAt: { type: Date, default: null },
   startedAt: { type: Date, default: null },
   completedAt: { type: Date, default: null },
 }, {
@@ -50,16 +54,20 @@ evaluationJobSchema.index(
   },
 );
 evaluationJobSchema.index(
-  { institutionId: 1, idempotencyKey: 1 },
+  { institutionId: 1, teacherId: 1, idempotencyKey: 1 },
   {
     unique: true,
-    name: 'uniq_node_eval_job_idempotency',
+    name: 'uniq_node_eval_job_tenant_teacher_idempotency',
     partialFilterExpression: { idempotencyKey: { $type: 'string' } },
   },
 );
 evaluationJobSchema.index(
   { status: 1, updatedAt: 1 },
   { name: 'node_eval_job_recovery_status' },
+);
+evaluationJobSchema.index(
+  { status: 1, leaseExpiresAt: 1 },
+  { name: 'node_eval_job_lease_recovery' },
 );
 evaluationJobSchema.index(
   { institutionId: 1, teacherId: 1, status: 1 },

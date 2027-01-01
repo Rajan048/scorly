@@ -34,7 +34,7 @@ function ProtectedRoute({ children, allowedRoles }: { children: React.ReactNode;
   }
 
   if (!allowedRoles.includes(user.role)) {
-    return <Navigate to={user.role === 'admin' ? '/admin' : '/teacher'} replace />
+    return <Navigate to={user.role === 'institution_admin' || user.role === 'platform_super_admin' ? '/admin' : '/teacher'} replace />
   }
 
   return <>{children}</>
@@ -59,7 +59,7 @@ export default function App() {
       <Route
         path="/admin/*"
         element={
-          <ProtectedRoute allowedRoles={['admin']}>
+          <ProtectedRoute allowedRoles={['institution_admin', 'platform_super_admin']}>
             <Layout>
               <Routes>
                 <Route index element={<AdminDashboard />} />

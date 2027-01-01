@@ -3,6 +3,7 @@ import { EvaluationClientError, type AiEvaluationClient, type AiEvaluationOutput
 export class MockFastApiClient implements AiEvaluationClient {
   readonly calls: AiEvaluationRequest[] = [];
   nextResponses: Array<AiEvaluationOutput | Error> = [];
+  gate?: Promise<void>;
 
   queueResponse(response: AiEvaluationOutput | Error): void {
     this.nextResponses.push(response);
@@ -10,6 +11,7 @@ export class MockFastApiClient implements AiEvaluationClient {
 
   async evaluate(input: AiEvaluationRequest): Promise<AiEvaluationOutput> {
     this.calls.push(input);
+    if (this.gate) await this.gate;
     const queued = this.nextResponses.shift();
     if (queued instanceof Error) {
       throw queued;

@@ -2,7 +2,7 @@ import { ReactNode, useState } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
-import { LogOut, LayoutDashboard, FileText, ClipboardList, BarChart3, BookOpen, Menu, X } from 'lucide-react'
+import { LogOut, LayoutDashboard, FileText, ClipboardList, BarChart3, Menu, X } from 'lucide-react'
 
 interface LayoutProps {
   children: ReactNode
@@ -21,7 +21,7 @@ export default function Layout({ children }: LayoutProps) {
     navigate('/login')
   }
 
-  const isAdmin = user?.role === 'admin'
+  const isAdmin = user?.role === 'institution_admin' || user?.role === 'platform_super_admin'
 
   const getLinkClass = (path: string) => {
     const baseClass = "flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-all"

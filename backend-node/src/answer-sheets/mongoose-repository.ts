@@ -1,6 +1,8 @@
-import { Types, type HydratedDocument } from 'mongoose';
+import mongoose, { Types, type HydratedDocument } from 'mongoose';
 import { AppError } from '../middleware/app-error.js';
 import { AnswerSheetModel, type AnswerSheetFields } from '../models/answer-sheet.js';
+import { EvaluationJobModel } from '../models/evaluation-job.js';
+import { EvaluationResultModel } from '../models/evaluation-result.js';
 import { ExamModel } from '../models/exam.js';
 import { QuestionPaperModel } from '../models/question-paper.js';
 import type {
@@ -195,9 +197,6 @@ export class MongooseAnswerSheetRepository implements AnswerSheetRepository {
       values.studentRoll = input.studentRoll?.trim() || null;
       values.normalizedStudentRoll = normalizeRoll(input.studentRoll);
     }
-    if (input.submissionStatus !== undefined) values.submissionStatus = input.submissionStatus;
-    if (input.processingError !== undefined) values.processingError = input.processingError?.trim() || null;
-
     try {
       const doc = await AnswerSheetModel.findOneAndUpdate(
         {
@@ -206,7 +205,7 @@ export class MongooseAnswerSheetRepository implements AnswerSheetRepository {
           ...ownerFilter(scope),
         },
         { $set: values },
-        { new: true, runValidators: true },
+        { returnDocument: 'after', runValidators: true },
       ).exec();
       return doc ? toAnswerSheet(doc) : null;
     } catch (error) {
@@ -219,11 +218,45 @@ export class MongooseAnswerSheetRepository implements AnswerSheetRepository {
 
   async delete(id: string, scope: AnswerSheetScope): Promise<AnswerSheetRecord | null> {
     if (!isValidId(id)) return null;
-    const doc = await AnswerSheetModel.findOneAndDelete({
-      _id: oid(id),
-      institutionId: oid(scope.institutionId),
-      ...ownerFilter(scope),
-    }).exec();
-    return doc ? toAnswerSheet(doc) : null;
+    return mongoose.connection.transaction(async (session) => {
+      const doc = await AnswerSheetModel.findOne({
+        _id: oid(id),
+        institutionId: oid(scope.institutionId),
+        ...ownerFilter(scope),
+      }).session(session).exec();
+      if (!doc) return null;
+
+      const activeJob = await EvaluationJobModel.findOne({
+        institutionId: doc.institutionId,
+        answerSheetId: doc._id,
+        status: { $in: ['pending', 'processing'] },
+      }).select('_id').session(session).exec();
+      if (activeJob) {
+        throw new AppError(
+          409,
+          'ANSWER_SHEET_PROCESSING',
+          'Cannot delete an answer sheet while an evaluation is pending or in progress',
+        );
+      }
+
+      await EvaluationResultModel.deleteMany({
+        institutionId: doc.institutionId,
+        answerSheetId: doc._id,
+      }).session(session).exec();
+      await EvaluationJobModel.deleteMany({
+        institutionId: doc.institutionId,
+        answerSheetId: doc._id,
+      }).session(session).exec();
+
+      const deleted = await AnswerSheetModel.findOneAndDelete(
+        {
+          _id: doc._id,
+          institutionId: doc.institutionId,
+          ...ownerFilter(scope),
+        },
+        { session },
+      ).exec();
+      return deleted ? toAnswerSheet(deleted) : null;
+    });
   }
 }

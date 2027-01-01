@@ -37,6 +37,8 @@ function toJob(doc: HydratedDocument<EvaluationJobFields>): EvaluationJobRecord 
     maxAttempts: doc.maxAttempts,
     lastErrorCode: doc.lastErrorCode ?? null,
     lastErrorMessage: doc.lastErrorMessage ?? null,
+    leaseOwner: doc.leaseOwner ?? null,
+    leaseExpiresAt: doc.leaseExpiresAt ?? null,
     startedAt: doc.startedAt ?? null,
     completedAt: doc.completedAt ?? null,
     createdAt: doc.createdAt,
@@ -150,6 +152,7 @@ export class MongooseEvaluationRepository implements EvaluationRepository {
     if (input.idempotencyKey) {
       const existingByKey = await EvaluationJobModel.findOne({
         institutionId: oid(scope.institutionId),
+        teacherId: oid(context.teacherId),
         idempotencyKey: input.idempotencyKey,
       }).exec();
       if (existingByKey) {
@@ -190,30 +193,51 @@ export class MongooseEvaluationRepository implements EvaluationRepository {
     }
   }
 
-  async claimJobForProcessing(jobId: string, allowProcessingRecovery = false): Promise<EvaluationJobRecord | null> {
-    if (!isValidId(jobId)) return null;
-    const allowedStatuses = allowProcessingRecovery ? ['pending', 'processing'] : ['pending'];
-    const filter: Record<string, unknown> = {
-      _id: oid(jobId),
-      status: { $in: allowedStatuses },
-      $expr: { $lt: ['$attemptCount', '$maxAttempts'] },
-    };
-    const claimed = await EvaluationJobModel.findOneAndUpdate(
-      filter,
-      {
-        $set: { status: 'processing', startedAt: new Date() },
-        $inc: { attemptCount: 1 },
-      },
-      { returnDocument: 'after' },
-    ).exec();
-    if (!claimed) return null;
+  async claimJobForProcessing(input: {
+    jobId: string;
+    allowProcessingRecovery?: boolean;
+    leaseOwner: string;
+    leaseDurationMs: number;
+  }): Promise<EvaluationJobRecord | null> {
+    if (!isValidId(input.jobId)) return null;
+    return mongoose.connection.transaction(async (session) => {
+      const now = new Date();
+      const allowedStatuses = input.allowProcessingRecovery ? ['pending', 'processing'] : ['pending'];
+      const filter: Record<string, unknown> = {
+        _id: oid(input.jobId),
+        status: { $in: allowedStatuses },
+        $expr: { $lt: ['$attemptCount', '$maxAttempts'] },
+      };
+      if (input.allowProcessingRecovery) {
+        filter.$or = [{ leaseExpiresAt: null }, { leaseExpiresAt: { $lte: now } }];
+      }
 
-    await AnswerSheetModel.updateOne(
-      { _id: claimed.answerSheetId, institutionId: claimed.institutionId },
-      { $set: { submissionStatus: 'processing', processingError: null } },
-    ).exec();
+      const claimed = await EvaluationJobModel.findOneAndUpdate(
+        filter,
+        {
+          $set: {
+            status: 'processing',
+            startedAt: now,
+            leaseOwner: input.leaseOwner,
+            leaseExpiresAt: new Date(now.getTime() + input.leaseDurationMs),
+          },
+          $inc: { attemptCount: 1 },
+        },
+        { returnDocument: 'after', session },
+      ).exec();
+      if (!claimed) return null;
 
-    return toJob(claimed);
+      const sheetUpdated = await AnswerSheetModel.updateOne(
+        { _id: claimed.answerSheetId, institutionId: claimed.institutionId },
+        { $set: { submissionStatus: 'processing', processingError: null } },
+        { session },
+      ).exec();
+      if (sheetUpdated.matchedCount !== 1) {
+        throw new AppError(409, 'ANSWER_SHEET_NOT_FOUND', 'Answer sheet is no longer available for evaluation');
+      }
+
+      return toJob(claimed);
+    });
   }
 
   async completeJobAndPersistResult(input: {
@@ -224,8 +248,44 @@ export class MongooseEvaluationRepository implements EvaluationRepository {
     maxTotalMarks: number;
     attemptCount: number;
     durationMs: number;
+    leaseOwner?: string | null;
   }): Promise<EvaluationResultRecord> {
     return mongoose.connection.transaction(async (session) => {
+      const currentJob = await EvaluationJobModel.findOne({
+        _id: oid(input.jobId),
+        institutionId: oid(input.context.institutionId),
+      }).session(session).exec();
+      if (!currentJob) {
+        throw new AppError(404, 'EVALUATION_JOB_NOT_FOUND', 'Evaluation job not found');
+      }
+      if (input.leaseOwner && currentJob.leaseOwner !== input.leaseOwner) {
+        throw new AppError(409, 'EVALUATION_LEASE_LOST', 'Evaluation lease was claimed by another worker');
+      }
+
+      const resultValues = {
+        jobId: oid(input.jobId),
+        examId: oid(input.context.examId),
+        questionPaperId: oid(input.context.questionPaperId),
+        teacherId: oid(input.context.teacherId),
+        studentName: input.context.studentName,
+        studentRoll: input.context.studentRoll,
+        questionResults: input.questionResults.map((q) => ({
+          questionId: oid(q.questionId),
+          order: q.order,
+          maxMarks: q.maxMarks,
+          marksObtained: q.marksObtained,
+          similarityScore: q.similarityScore,
+          extractedAnswer: q.extractedAnswer,
+        })),
+        totalMarksObtained: input.totalMarksObtained,
+        maxTotalMarks: input.maxTotalMarks,
+        processingMetadata: {
+          attemptCount: input.attemptCount,
+          durationMs: input.durationMs,
+          evaluatedAt: new Date(),
+        },
+      };
+
       const existing = await EvaluationResultModel.findOne({
         institutionId: oid(input.context.institutionId),
         answerSheetId: oid(input.context.answerSheetId),
@@ -235,31 +295,19 @@ export class MongooseEvaluationRepository implements EvaluationRepository {
       if (!resultDoc) {
         const [created] = await EvaluationResultModel.create([{
           institutionId: oid(input.context.institutionId),
-          jobId: oid(input.jobId),
           answerSheetId: oid(input.context.answerSheetId),
-          examId: oid(input.context.examId),
-          questionPaperId: oid(input.context.questionPaperId),
-          teacherId: oid(input.context.teacherId),
-          studentName: input.context.studentName,
-          studentRoll: input.context.studentRoll,
-          questionResults: input.questionResults.map((q) => ({
-            questionId: oid(q.questionId),
-            order: q.order,
-            maxMarks: q.maxMarks,
-            marksObtained: q.marksObtained,
-            similarityScore: q.similarityScore,
-            extractedAnswer: q.extractedAnswer,
-          })),
-          totalMarksObtained: input.totalMarksObtained,
-          maxTotalMarks: input.maxTotalMarks,
-          processingMetadata: {
-            attemptCount: input.attemptCount,
-            durationMs: input.durationMs,
-            evaluatedAt: new Date(),
-          },
+          ...resultValues,
         }], { session });
         if (!created) throw new Error('Evaluation result creation returned no document');
         resultDoc = created;
+      } else {
+        const refreshed = await EvaluationResultModel.findOneAndUpdate(
+          { _id: resultDoc._id, institutionId: oid(input.context.institutionId) },
+          { $set: resultValues },
+          { returnDocument: 'after', runValidators: true, session },
+        ).exec();
+        if (!refreshed) throw new Error('Evaluation result refresh failed');
+        resultDoc = refreshed;
       }
 
       await EvaluationJobModel.updateOne(
@@ -270,6 +318,8 @@ export class MongooseEvaluationRepository implements EvaluationRepository {
             completedAt: new Date(),
             lastErrorCode: null,
             lastErrorMessage: null,
+            leaseOwner: null,
+            leaseExpiresAt: null,
           },
         },
         { session },
@@ -292,6 +342,7 @@ export class MongooseEvaluationRepository implements EvaluationRepository {
     errorCode: string;
     errorMessage: string;
     retryable: boolean;
+    leaseOwner?: string | null;
   }): Promise<EvaluationJobRecord | null> {
     return mongoose.connection.transaction(async (session) => {
       const current = await EvaluationJobModel.findOne({
@@ -299,6 +350,7 @@ export class MongooseEvaluationRepository implements EvaluationRepository {
         institutionId: oid(input.institutionId),
       }).session(session).exec();
       if (!current) return null;
+      if (input.leaseOwner && current.leaseOwner !== input.leaseOwner) return null;
 
       const canRetry = input.retryable && current.attemptCount < current.maxAttempts;
       const nextStatus = canRetry ? 'pending' : 'failed';
@@ -310,10 +362,12 @@ export class MongooseEvaluationRepository implements EvaluationRepository {
             status: nextStatus,
             lastErrorCode: input.errorCode,
             lastErrorMessage: input.errorMessage,
+            leaseOwner: null,
+            leaseExpiresAt: null,
             ...(canRetry ? {} : { completedAt: new Date() }),
           },
         },
-        { new: true, session },
+        { returnDocument: 'after', session },
       ).exec();
 
       if (!canRetry) {
@@ -328,9 +382,15 @@ export class MongooseEvaluationRepository implements EvaluationRepository {
     });
   }
 
-  async listRecoverableJobs(): Promise<EvaluationJobRecord[]> {
+  async listRecoverableJobs(now: Date = new Date()): Promise<EvaluationJobRecord[]> {
     const docs = await EvaluationJobModel.find({
-      status: { $in: ['pending', 'processing'] },
+      $or: [
+        { status: 'pending' },
+        {
+          status: 'processing',
+          $or: [{ leaseExpiresAt: null }, { leaseExpiresAt: { $lte: now } }],
+        },
+      ],
     }).sort({ createdAt: 1 }).exec();
     return docs.map(toJob);
   }

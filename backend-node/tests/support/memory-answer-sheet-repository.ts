@@ -17,6 +17,7 @@ const isValidId = (value: string): boolean => Types.ObjectId.isValid(value);
 export class MemoryAnswerSheetRepository implements AnswerSheetRepository {
   readonly sheets = new Map<string, AnswerSheetRecord & { normalizedStudentRoll: string | null }>();
   failNextCreate = false;
+  evaluationRepository?: { jobs: Map<string, unknown>; results: Map<string, unknown> };
 
   constructor(private readonly academicRepo: MemoryAcademicRepository) {}
 
@@ -139,8 +140,8 @@ export class MemoryAnswerSheetRepository implements AnswerSheetRepository {
       studentName: input.studentName !== undefined ? input.studentName.trim() : current.studentName,
       studentRoll: nextRoll,
       normalizedStudentRoll: nextNormalizedRoll,
-      submissionStatus: input.submissionStatus ?? current.submissionStatus,
-      processingError: input.processingError !== undefined ? (input.processingError?.trim() || null) : current.processingError,
+      submissionStatus: current.submissionStatus,
+      processingError: current.processingError,
       updatedAt: new Date(),
     };
     this.sheets.set(id, updated);
@@ -152,6 +153,21 @@ export class MemoryAnswerSheetRepository implements AnswerSheetRepository {
     const current = this.sheets.get(id);
     if (!current || current.institutionId !== scope.institutionId) return null;
     if (scope.role === 'teacher' && current.teacherId !== scope.actorId) return null;
+    if (current.submissionStatus === 'processing') {
+      throw new AppError(409, 'ANSWER_SHEET_PROCESSING', 'Cannot delete an answer sheet while an evaluation is pending or in progress');
+    }
+    if (this.evaluationRepository) {
+      for (const [jobId, job] of this.evaluationRepository.jobs) {
+        if ((job as { answerSheetId?: string }).answerSheetId === id) {
+          this.evaluationRepository.jobs.delete(jobId);
+        }
+      }
+      for (const [resultId, result] of this.evaluationRepository.results) {
+        if ((result as { answerSheetId?: string }).answerSheetId === id) {
+          this.evaluationRepository.results.delete(resultId);
+        }
+      }
+    }
     this.sheets.delete(id);
     return stripInternal(current);
   }

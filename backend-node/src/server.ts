@@ -17,10 +17,16 @@ async function startServer(): Promise<void> {
     new FastApiEvaluationClient(),
   );
   const app = createApp({ evaluationService });
-  void evaluationService.recoverInterruptedJobs().catch((error: unknown) => {
-    const errorType = error instanceof Error ? error.name : 'UnknownError';
-    logger.error({ errorType }, 'Failed to recover interrupted evaluation jobs');
-  });
+  const runRecovery = (): void => {
+    void evaluationService.recoverInterruptedJobs().catch((error: unknown) => {
+      const errorType = error instanceof Error ? error.name : 'UnknownError';
+      logger.error({ errorType }, 'Failed to recover interrupted evaluation jobs');
+    });
+  };
+  runRecovery();
+  // Recover leases abandoned by crashed workers while other processes stay up.
+  const recoveryTimer = setInterval(runRecovery, 60_000);
+  recoveryTimer.unref();
   const server = app.listen(config.port, () => {
     logger.info({ port: config.port }, 'Scorely Node API listening');
   });
@@ -29,6 +35,7 @@ async function startServer(): Promise<void> {
   const shutdown = (signal: NodeJS.Signals): Promise<void> => {
     if (shutdownPromise) return shutdownPromise;
 
+    clearInterval(recoveryTimer);
     logger.info({ signal }, 'Graceful shutdown started');
     shutdownPromise = new Promise((resolve) => {
       server.close((serverError) => {

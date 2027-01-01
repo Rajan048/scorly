@@ -46,6 +46,8 @@ export interface EvaluationJobRecord {
   maxAttempts: number;
   lastErrorCode: string | null;
   lastErrorMessage: string | null;
+  leaseOwner: string | null;
+  leaseExpiresAt: Date | null;
   startedAt: Date | null;
   completedAt: Date | null;
   createdAt: Date;
@@ -102,7 +104,12 @@ export interface EvaluationRepository {
     context: EvaluationContext,
     input: { idempotencyKey: string | null; maxAttempts: number },
   ): Promise<{ job: EvaluationJobRecord; created: boolean }>;
-  claimJobForProcessing(jobId: string, allowProcessingRecovery?: boolean): Promise<EvaluationJobRecord | null>;
+  claimJobForProcessing(input: {
+    jobId: string;
+    allowProcessingRecovery?: boolean;
+    leaseOwner: string;
+    leaseDurationMs: number;
+  }): Promise<EvaluationJobRecord | null>;
   completeJobAndPersistResult(input: {
     jobId: string;
     context: EvaluationContext;
@@ -111,6 +118,7 @@ export interface EvaluationRepository {
     maxTotalMarks: number;
     attemptCount: number;
     durationMs: number;
+    leaseOwner?: string | null;
   }): Promise<EvaluationResultRecord>;
   recordJobAttemptFailure(input: {
     jobId: string;
@@ -119,8 +127,9 @@ export interface EvaluationRepository {
     errorCode: string;
     errorMessage: string;
     retryable: boolean;
+    leaseOwner?: string | null;
   }): Promise<EvaluationJobRecord | null>;
-  listRecoverableJobs(): Promise<EvaluationJobRecord[]>;
+  listRecoverableJobs(now?: Date): Promise<EvaluationJobRecord[]>;
   listJobs(scope: EvaluationScope, filter?: EvaluationJobListFilter): Promise<EvaluationJobRecord[]>;
   getJob(id: string, scope: EvaluationScope): Promise<EvaluationJobRecord | null>;
   listResults(scope: EvaluationScope, filter?: EvaluationResultListFilter): Promise<EvaluationResultRecord[]>;

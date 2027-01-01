@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { Types } from 'mongoose';
+import { EvaluationJobModel } from '../src/models/evaluation-job.js';
 import { InstitutionModel } from '../src/models/institution.js';
 import { UserModel } from '../src/models/user.js';
 
@@ -62,4 +64,34 @@ test('institution slug model validation rejects malformed slugs', async () => {
     createdBy: '507f1f77bcf86cd799439011',
   });
   await assert.rejects(institution.validate(), /slug/);
+});
+
+test('evaluation job idempotency is scoped by institution, teacher, and key with lease fields', () => {
+  const indexes = EvaluationJobModel.schema.indexes();
+  assert.ok(indexes.some(([keys, options]) =>
+    keys.institutionId === 1
+    && keys.teacherId === 1
+    && keys.idempotencyKey === 1
+    && options.unique === true,
+  ));
+  assert.equal(indexes.some(([keys, options]) =>
+    keys.institutionId === 1
+    && keys.idempotencyKey === 1
+    && keys.teacherId === undefined
+    && options.unique === true,
+  ), false);
+  assert.ok(indexes.some(([keys]) => keys.status === 1 && keys.leaseExpiresAt === 1));
+
+  const job = new EvaluationJobModel({
+    institutionId: '507f1f77bcf86cd799439011',
+    answerSheetId: new Types.ObjectId(),
+    examId: new Types.ObjectId(),
+    questionPaperId: new Types.ObjectId(),
+    teacherId: new Types.ObjectId(),
+    idempotencyKey: 'key-1',
+    leaseOwner: 'worker-a',
+    leaseExpiresAt: new Date(Date.now() + 60_000),
+  });
+  assert.equal(job.leaseOwner, 'worker-a');
+  assert.ok(job.leaseExpiresAt instanceof Date);
 });

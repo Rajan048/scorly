@@ -64,6 +64,7 @@ export interface QuestionPaperRecord {
   questionCount: number;
   status: QuestionPaperStatus;
   publishedAt: Date | null;
+  importSha256?: string;
   createdBy: string;
   createdAt: Date;
   updatedAt: Date;
@@ -102,6 +103,14 @@ export interface QuestionPaperCreate {
   subjectId: string;
   title: string;
   maxMarks: number;
+  importSha256?: string;
+}
+
+export interface QuestionImportInput {
+  text: string;
+  marks: number;
+  expectedAnswer: string | null;
+  type?: QuestionType;
 }
 
 export type QuestionPaperUpdate = Partial<Pick<QuestionPaperRecord, 'title' | 'maxMarks' | 'status'>>;
@@ -136,8 +145,13 @@ export interface AcademicRepository {
   deleteExam(id: string, scope: AcademicScope): Promise<'deleted' | 'referenced' | 'missing'>;
 
   listQuestionPapers(scope: AcademicScope): Promise<QuestionPaperRecord[]>;
+  hasImportedPaper(scope: AcademicScope, examId: string, importSha256: string): Promise<boolean>;
   getQuestionPaper(id: string, scope: AcademicScope, forWrite?: boolean): Promise<QuestionPaperRecord | null>;
   createQuestionPaper(scope: AcademicScope, input: QuestionPaperCreate): Promise<QuestionPaperRecord>;
+  importQuestionPaper(
+    scope: AcademicScope,
+    input: QuestionPaperCreate & { importSha256: string; questions: QuestionImportInput[] },
+  ): Promise<QuestionPaperRecord>;
   updateQuestionPaper(id: string, scope: AcademicScope, input: QuestionPaperUpdate): Promise<QuestionPaperRecord | null>;
   deleteQuestionPaper(id: string, scope: AcademicScope): Promise<'deleted' | 'missing' | 'conflict'>;
 

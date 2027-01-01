@@ -10,7 +10,15 @@ from .config import get_settings
 from .core.logging_config import configure_logging
 from .core.security import is_placeholder_secret
 from .database import init_db
-from .api.routes import auth, admin, teacher, internal_evaluation, contact
+from .api.routes import (
+    auth,
+    admin,
+    teacher,
+    internal_evaluation,
+    internal_email,
+    internal_question_extraction,
+    contact,
+)
 
 configure_logging()
 logger = logging.getLogger(__name__)
@@ -47,6 +55,8 @@ app.include_router(auth.router, prefix="/api")
 app.include_router(admin.router, prefix="/api")
 app.include_router(teacher.router, prefix="/api")
 app.include_router(internal_evaluation.router, prefix="/api")
+app.include_router(internal_email.router, prefix="/api")
+app.include_router(internal_question_extraction.router, prefix="/api")
 app.include_router(contact.router, prefix="/api")
 
 

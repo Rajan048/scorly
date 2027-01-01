@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { DocumentStorageProvider } from '../answer-sheets/cloudinary-storage.js';
 import type { AuthPrincipal } from '../auth/types.js';
 import { config } from '../config/env.js';
@@ -16,13 +17,19 @@ import type {
 
 export class EvaluationService {
   private readonly inFlight = new Map<string, Promise<void>>();
+  private readonly workerId: string;
+  private readonly leaseDurationMs: number;
 
   constructor(
     private readonly repository: EvaluationRepository,
     private readonly storage: DocumentStorageProvider,
     private readonly aiClient: AiEvaluationClient,
     private readonly maxAttempts: number = config.evaluationMaxRetries + 1,
-  ) {}
+    options: { workerId?: string; leaseDurationMs?: number } = {},
+  ) {
+    this.workerId = options.workerId ?? randomUUID();
+    this.leaseDurationMs = options.leaseDurationMs ?? config.evaluationRequestTimeoutMs + 30_000;
+  }
 
   async submitEvaluation(
     principal: AuthPrincipal,
@@ -137,8 +144,19 @@ export class EvaluationService {
     allowProcessingRecovery: boolean,
     requestId?: string,
   ): Promise<void> {
-    const claimed = await this.repository.claimJobForProcessing(jobId, allowProcessingRecovery);
-    if (!claimed) return;
+    let claimed: EvaluationJobRecord | null;
+    try {
+      claimed = await this.repository.claimJobForProcessing({
+        jobId,
+        allowProcessingRecovery,
+        leaseOwner: this.workerId,
+        leaseDurationMs: this.leaseDurationMs,
+      });
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'ANSWER_SHEET_NOT_FOUND') return;
+      throw error;
+    }
+    if (!claimed || claimed.leaseOwner !== this.workerId) return;
 
     const startedAtMs = Date.now();
     const context = await this.repository.loadContextByJob(claimed.id, claimed.institutionId);
@@ -150,6 +168,7 @@ export class EvaluationService {
         errorCode: 'EVALUATION_CONTEXT_MISSING',
         errorMessage: 'Answer sheet or question paper is no longer available',
         retryable: false,
+        leaseOwner: claimed.leaseOwner,
       });
       return;
     }
@@ -206,8 +225,11 @@ export class EvaluationService {
         maxTotalMarks: Math.round(maxTotalMarks * 100) / 100,
         attemptCount: claimed.attemptCount,
         durationMs: Math.max(0, Date.now() - startedAtMs),
+        leaseOwner: claimed.leaseOwner,
       });
     } catch (error) {
+      if (error instanceof AppError && error.code === 'EVALUATION_LEASE_LOST') return;
+
       const classified = error instanceof EvaluationClientError
         ? error
         : new EvaluationClientError('EVALUATION_FAILED', 'AI evaluation failed', false);
@@ -219,6 +241,7 @@ export class EvaluationService {
         errorCode: classified.code,
         errorMessage: classified.message,
         retryable: classified.retryable,
+        leaseOwner: claimed.leaseOwner,
       });
 
       if (updated && updated.status === 'pending') {

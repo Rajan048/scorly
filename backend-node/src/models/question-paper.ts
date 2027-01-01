@@ -12,6 +12,7 @@ export interface QuestionPaperFields {
   questionCount: number;
   status: QuestionPaperStatus;
   publishedAt?: Date | null;
+  importSha256?: string | null;
   createdBy: Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -28,6 +29,7 @@ const questionPaperSchema = new Schema<QuestionPaperFields>({
   questionCount: { type: Number, required: true, min: 0, default: 0 },
   status: { type: String, enum: QUESTION_PAPER_STATUSES, default: 'draft', required: true },
   publishedAt: { type: Date, default: null },
+  importSha256: { type: String, match: /^[a-f0-9]{64}$/, default: null },
   createdBy: { type: Schema.Types.ObjectId, ref: 'NodeUser', required: true },
 }, {
   collection: 'node_question_papers',
@@ -38,6 +40,14 @@ const questionPaperSchema = new Schema<QuestionPaperFields>({
 questionPaperSchema.index(
   { institutionId: 1, examId: 1, normalizedTitle: 1 },
   { unique: true, name: 'uniq_node_paper_tenant_exam_title' },
+);
+questionPaperSchema.index(
+  { institutionId: 1, examId: 1, importSha256: 1 },
+  {
+    unique: true,
+    name: 'uniq_node_paper_tenant_exam_import_hash',
+    partialFilterExpression: { importSha256: { $type: 'string' } },
+  },
 );
 questionPaperSchema.index({ institutionId: 1, status: 1, examId: 1 }, { name: 'node_paper_tenant_status_exam' });
 questionPaperSchema.index({ institutionId: 1, createdBy: 1, status: 1 }, { name: 'node_paper_tenant_owner_status' });

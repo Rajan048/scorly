@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { api } from '../../services/api'
+import { api, getApiData, getApiErrorMessage } from '../../services/api'
 import { useToast } from '../../context/ToastContext'
 import {
   Users,
@@ -14,11 +14,13 @@ import {
 } from 'lucide-react'
 
 interface Teacher {
-  teacher_id: string
+  id: string
   name: string
   email: string
-  subject: string
-  employee_id: string
+  role: 'teacher'
+  institutionId: string | null
+  status: 'active' | 'disabled'
+  createdAt: string
 }
 
 interface Subject {
@@ -57,8 +59,6 @@ export default function AdminDashboard() {
   const [teacherForm, setTeacherForm] = useState({
     name: '',
     email: '',
-    subject: '',
-    employee_id: '',
     password: '',
   })
   const [subjectForm, setSubjectForm] = useState({ name: '', code: '', description: '' })
@@ -71,16 +71,25 @@ export default function AdminDashboard() {
     setLoading(true)
     try {
       const [tRes, sRes, rRes] = await Promise.all([
-        api.get('/api/admin/teachers'),
-        api.get('/api/admin/subjects'),
-        api.get('/api/admin/reports'),
+        api.get('/api/institution/teachers'),
+        api.get('/api/academic/subjects'),
+        api.get('/api/analytics/institution/summary'),
       ])
-      setTeachers(tRes.data)
-      setSubjects(sRes.data)
-      setReports(rRes.data)
+      const teacherPayload = getApiData<{ teachers: Teacher[] }>(tRes)
+      const subjectPayload = getApiData<{ subjects: Subject[] }>(sRes)
+      const summaryPayload = getApiData<{ summary: any }>(rRes)
+      setTeachers(teacherPayload.teachers ?? [])
+      setSubjects(subjectPayload.subjects ?? [])
+      const summary = summaryPayload.summary
+      setReports({
+        total_answer_sheets: summary?.answerSheetProcessing?.total ?? 0,
+        evaluated: summary?.answerSheetProcessing?.succeeded ?? 0,
+        pending: summary?.answerSheetProcessing?.pending ?? 0,
+        average_marks: summary?.marks?.averageMarksObtained ?? 0,
+      })
     } catch (err: any) {
       setReports({})
-      showError(err.response?.data?.detail || 'Failed to load dashboard data. Please try again.')
+      showError(getApiErrorMessage(err, 'Failed to load dashboard data. Please try again.'))
     } finally {
       setLoading(false)
     }
@@ -90,13 +99,13 @@ export default function AdminDashboard() {
     e.preventDefault()
     setTeacherError('')
     try {
-      await api.post('/api/admin/teachers', teacherForm)
+      await api.post('/api/auth/register', teacherForm)
       setShowTeacherModal(false)
-      setTeacherForm({ name: '', email: '', subject: '', employee_id: '', password: '' })
+      setTeacherForm({ name: '', email: '', password: '' })
       showSuccess('Teacher account created successfully!')
       loadData()
     } catch (err: any) {
-      const msg = err.response?.data?.detail || 'Failed to create teacher account'
+      const msg = getApiErrorMessage(err, 'Failed to create teacher account')
       setTeacherError(msg)
       showError(msg)
     }
@@ -106,13 +115,17 @@ export default function AdminDashboard() {
     e.preventDefault()
     setSubjectError('')
     try {
-      await api.post('/api/admin/subjects', subjectForm)
+      await api.post('/api/academic/subjects', {
+        name: subjectForm.name,
+        code: subjectForm.code || null,
+        description: subjectForm.description || null,
+      })
       setShowSubjectModal(false)
       setSubjectForm({ name: '', code: '', description: '' })
       showSuccess('Subject created successfully!')
       loadData()
     } catch (err: any) {
-      const msg = err.response?.data?.detail || 'Failed to create subject'
+      const msg = getApiErrorMessage(err, 'Failed to create subject')
       setSubjectError(msg)
       showError(msg)
     }
@@ -261,22 +274,20 @@ export default function AdminDashboard() {
                   <tr className="bg-slate-50 border-b border-slate-200">
                     <th className="text-left py-3 px-4 text-slate-500 font-semibold text-sm">Name</th>
                     <th className="text-left py-3 px-4 text-slate-500 font-semibold text-sm">Email</th>
-                    <th className="text-left py-3 px-4 text-slate-500 font-semibold text-sm">Subject</th>
-                    <th className="text-left py-3 px-4 text-slate-500 font-semibold text-sm">Employee ID</th>
+                    <th className="text-left py-3 px-4 text-slate-500 font-semibold text-sm">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {teachers.map((t) => (
-                    <tr key={t.teacher_id} className="hover:bg-slate-50/50 transition">
+                    <tr key={t.id} className="hover:bg-slate-50/50 transition">
                       <td className="py-3 px-4 text-slate-800 font-medium">{t.name}</td>
-                      <td className="py-3 px-4 text-slate-655 text-slate-600">{t.email}</td>
-                      <td className="py-3 px-4 text-slate-655 text-slate-600">{t.subject}</td>
-                      <td className="py-3 px-4 text-slate-655 text-slate-600">{t.employee_id}</td>
+                      <td className="py-3 px-4 text-slate-600">{t.email}</td>
+                      <td className="py-3 px-4 text-slate-600">{t.status}</td>
                     </tr>
                   ))}
                   {teachers.length === 0 && (
                     <tr>
-                      <td colSpan={4} className="py-10 text-center text-slate-400">
+                      <td colSpan={3} className="py-10 text-center text-slate-400">
                         No teachers registered.
                       </td>
                     </tr>
@@ -373,24 +384,6 @@ export default function AdminDashboard() {
                   className="input-field"
                   value={teacherForm.email}
                   onChange={(e) => setTeacherForm((f) => ({ ...f, email: e.target.value }))}
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1.5">Subject</label>
-                <input
-                  className="input-field"
-                  value={teacherForm.subject}
-                  onChange={(e) => setTeacherForm((f) => ({ ...f, subject: e.target.value }))}
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1.5">Employee ID</label>
-                <input
-                  className="input-field"
-                  value={teacherForm.employee_id}
-                  onChange={(e) => setTeacherForm((f) => ({ ...f, employee_id: e.target.value }))}
                   required
                 />
               </div>

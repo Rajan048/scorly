@@ -1,14 +1,17 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import { api } from '../../services/api'
+import { api, getApiData, getApiErrorMessage } from '../../services/api'
 import { useToast } from '../../context/ToastContext'
 import { FileText, Plus, Loader2, ChevronRight, Trash2 } from 'lucide-react'
 
 interface QuestionPaper {
   id: string
-  subject: string
-  exam_name: string
-  created_at: string
+  subjectId: string
+  examId: string
+  title: string
+  maxMarks: number
+  status: 'draft' | 'published'
+  createdAt: string
 }
 
 export default function QuestionPapers() {
@@ -18,23 +21,35 @@ export default function QuestionPapers() {
   const [showModal, setShowModal] = useState(false)
   const [modalError, setModalError] = useState('')
   const [form, setForm] = useState({
-    subject: '',
-    exam_name: '',
+    examId: '',
+    subjectId: '',
+    title: '',
+    maxMarks: '100',
   })
   const [file, setFile] = useState<File | null>(null)
   const [uploading, setUploading] = useState(false)
+  const [subjects, setSubjects] = useState<Array<{ id: string; name: string }>>([])
+  const [exams, setExams] = useState<Array<{ id: string; name: string; subjectId: string }>>([])
 
   useEffect(() => {
     loadPapers()
+    Promise.all([api.get('/api/academic/subjects'), api.get('/api/academic/exams')]).then(([sRes, eRes]) => {
+      setSubjects(getApiData<{ subjects: Array<{ id: string; name: string }> }>(sRes).subjects ?? [])
+      setExams(getApiData<{ exams: Array<{ id: string; name: string; subjectId: string }> }>(eRes).exams ?? [])
+    }).catch(() => {
+      setSubjects([])
+      setExams([])
+    })
   }, [])
 
   const loadPapers = async () => {
     try {
-      const res = await api.get('/api/teacher/question-papers')
-      setPapers(res.data)
+      const res = await api.get('/api/academic/question-papers')
+      const payload = getApiData<{ questionPapers: QuestionPaper[] }>(res)
+      setPapers(payload.questionPapers ?? [])
     } catch (err: any) {
       setPapers([])
-      showError(err.response?.data?.detail || 'Failed to load question papers. Please refresh or check connection.')
+      showError(getApiErrorMessage(err, 'Failed to load question papers. Please refresh or check connection.'))
     } finally {
       setLoading(false)
     }
@@ -44,11 +59,11 @@ export default function QuestionPapers() {
     e.preventDefault()
     if (!window.confirm('Are you sure you want to delete this question paper?')) return
     try {
-      await api.delete(`/api/teacher/question-papers/${id}`)
+      await api.delete(`/api/academic/question-papers/${id}`)
       showSuccess('Question paper deleted successfully.')
       loadPapers()
     } catch (err: any) {
-      showError(err.response?.data?.detail || 'Failed to delete question paper')
+      showError(getApiErrorMessage(err, 'Failed to delete question paper'))
     }
   }
 
@@ -64,21 +79,25 @@ export default function QuestionPapers() {
     setUploading(true)
     try {
       const fd = new FormData()
-      fd.append('subject', form.subject)
-      fd.append('exam_name', form.exam_name)
+      fd.append('examId', form.examId)
+      fd.append('subjectId', form.subjectId)
+      fd.append('title', form.title)
+      fd.append('maxMarks', form.maxMarks)
+      fd.append('includeReferenceAnswers', 'true')
       fd.append('file', file)
-      
-      await api.post('/api/teacher/upload-question-paper', fd, {
-          timeout: 180000 // 3 minutes - AI needs time to OCR and parse
+
+      await api.post('/api/academic/question-papers/import', fd, {
+        timeout: 180000,
+        headers: { 'Content-Type': 'multipart/form-data' },
       })
-      
+
       setShowModal(false)
-      setForm({ subject: '', exam_name: '' })
+      setForm({ examId: '', subjectId: '', title: '', maxMarks: '100' })
       setFile(null)
       showSuccess('Question paper uploaded and processed successfully!')
       loadPapers()
     } catch (err: any) {
-      const msg = err.response?.data?.detail || 'Failed to process and create question paper'
+      const msg = getApiErrorMessage(err, 'Failed to process and create question paper')
       setModalError(msg)
       showError(msg)
     } finally {
@@ -117,10 +136,10 @@ export default function QuestionPapers() {
                 </div>
                 <div>
                   <h3 className="font-display font-semibold text-slate-800 group-hover:text-primary-600 transition">
-                    {p.exam_name}
+                    {p.title}
                   </h3>
                   <p className="text-slate-500 text-sm mt-0.5">
-                    {p.subject}
+                    {p.status} • {p.maxMarks} marks
                   </p>
                 </div>
               </div>
@@ -157,19 +176,47 @@ export default function QuestionPapers() {
             <form onSubmit={createPaper} className="space-y-4">
               <div>
                 <label className="block text-sm text-slate-650 font-medium mb-1.5">Subject</label>
+                <select
+                  className="input-field"
+                  value={form.subjectId}
+                  onChange={(e) => setForm((f) => ({ ...f, subjectId: e.target.value, examId: '' }))}
+                  required
+                >
+                  <option value="">Select subject</option>
+                  {subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm text-slate-655 font-medium mb-1.5">Exam</label>
+                <select
+                  className="input-field"
+                  value={form.examId}
+                  onChange={(e) => setForm((f) => ({ ...f, examId: e.target.value }))}
+                  required
+                >
+                  <option value="">Select exam</option>
+                  {exams.filter((exam) => !form.subjectId || exam.subjectId === form.subjectId).map((exam) => (
+                    <option key={exam.id} value={exam.id}>{exam.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm text-slate-655 font-medium mb-1.5">Title</label>
                 <input
                   className="input-field"
-                  value={form.subject}
-                  onChange={(e) => setForm((f) => ({ ...f, subject: e.target.value }))}
+                  value={form.title}
+                  onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
                   required
                 />
               </div>
               <div>
-                <label className="block text-sm text-slate-655 font-medium mb-1.5">Exam Name</label>
+                <label className="block text-sm text-slate-655 font-medium mb-1.5">Maximum Marks</label>
                 <input
+                  type="number"
+                  min="0.01"
                   className="input-field"
-                  value={form.exam_name}
-                  onChange={(e) => setForm((f) => ({ ...f, exam_name: e.target.value }))}
+                  value={form.maxMarks}
+                  onChange={(e) => setForm((f) => ({ ...f, maxMarks: e.target.value }))}
                   required
                 />
               </div>

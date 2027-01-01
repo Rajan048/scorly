@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { Loader2, ArrowLeft } from 'lucide-react'
 import { usePageTitle } from '../hooks/usePageTitle'
+import { getApiErrorMessage } from '../services/api'
 
 export default function Login() {
   usePageTitle('Login')
@@ -22,18 +23,16 @@ export default function Login() {
     setError('')
     setLoading(true)
     try {
-      await login(email, password, role)
+      const user = await login(email, password, role)
       showSuccess('Signed in successfully! Welcome back.')
-      const stored = localStorage.getItem('user')
-      const targetRole = stored ? (JSON.parse(stored).role || role) : role
-      navigate(targetRole === 'admin' ? '/admin' : '/teacher')
+      const targetRole = user.role
+      navigate(targetRole === 'institution_admin' || targetRole === 'platform_super_admin' ? '/admin' : '/teacher')
     } catch (err: any) {
-      const detail = err.response?.data?.detail
       const status = err.response?.status
-      let msg = detail
+      let msg = getApiErrorMessage(err, '')
       if (!msg) {
         if (!err.response || status === 502 || status === 504) {
-          msg = 'Unable to reach the server. Please make sure the backend is running on port 8000.'
+          msg = 'Unable to reach the server. Please make sure the Node API is running on port 8001.'
         } else if (status >= 500) {
           msg = 'Server error while signing in. Please check the backend/database connection.'
         } else {
@@ -94,7 +93,8 @@ export default function Login() {
               onChange={(e) => setRole(e.target.value)}
               className="input-field"
             >
-              <option value="admin">Admin</option>
+              <option value="institution_admin">Institution Admin</option>
+              <option value="platform_super_admin">Platform Admin</option>
               <option value="teacher">Teacher</option>
             </select>
           </div>

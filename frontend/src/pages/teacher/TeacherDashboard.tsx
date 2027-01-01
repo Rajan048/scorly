@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import { api } from '../../services/api'
+import { api, getApiData, getApiErrorMessage } from '../../services/api'
 import { useToast } from '../../context/ToastContext'
 import {
   FileText,
@@ -17,11 +17,19 @@ export default function TeacherDashboard() {
 
   useEffect(() => {
     api
-      .get('/api/teacher/dashboard')
-      .then((res) => setStats(res.data))
+      .get('/api/analytics/teachers/me')
+      .then((res) => {
+        const payload = getApiData<{ summary: any }>(res)
+        const summary = payload.summary
+        setStats({
+          total_question_papers: summary?.academic?.questionPapers?.total ?? 0,
+          total_evaluated_sheets: summary?.answerSheetProcessing?.succeeded ?? 0,
+          average_marks: summary?.marks?.averageMarksObtained ?? 0,
+        })
+      })
       .catch((err) => {
         setStats({})
-        showError(err.response?.data?.detail || 'Failed to load teacher dashboard statistics.')
+        showError(getApiErrorMessage(err, 'Failed to load teacher dashboard statistics.'))
       })
       .finally(() => setLoading(false))
   }, [])

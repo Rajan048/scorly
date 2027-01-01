@@ -20,8 +20,6 @@ export const answerSheetListQuerySchema = z.object({
 export const answerSheetUpdateSchema = z.object({
   studentName: z.string().trim().min(1).max(160).optional(),
   studentRoll: z.string().trim().min(1).max(64).nullable().optional(),
-  submissionStatus: z.enum(SUBMISSION_STATUSES).optional(),
-  processingError: z.string().trim().max(1000).nullable().optional(),
 }).strict().refine((value) => Object.keys(value).length > 0, 'At least one field must be provided');
 
 export type AnswerSheetUploadBody = z.infer<typeof answerSheetUploadBodySchema>;

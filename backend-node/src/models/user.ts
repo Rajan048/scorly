@@ -56,5 +56,6 @@ userSchema.pre('validate', function () {
 
 userSchema.index({ email: 1 }, { unique: true, name: 'uniq_node_user_email' });
 userSchema.index({ institutionId: 1, role: 1, status: 1 }, { name: 'institution_role_status' });
+userSchema.index({ institutionId: 1, role: 1, createdAt: -1 }, { name: 'institution_role_created' });
 
 export const UserModel = model<UserFields>('NodeUser', userSchema, 'node_users');

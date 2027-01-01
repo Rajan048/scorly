@@ -58,6 +58,8 @@ Configure these backend environment variables; never prefix them with `VITE_`:
 
 Templates must accept the relevant parameters. Password reset expects `to_email`, `email`, `otp`, `expires_in_minutes`, and `app_name`. Contact expects `to_email`, `email`, `name`, `subject`, and `message`. Other template helpers pass `to_email`, `email`, `app_name`, and their named verification/invitation/notification fields. Incomplete configuration and non-200/timeout errors fail delivery safely; OTPs are invalidated when delivery fails. Tests mock HTTP responses and do not send email.
 
+The Node.js API sends password-reset mail through FastAPI's `POST /api/internal/email`. This internal endpoint reuses `email_service.py`, allows only the `password_reset_otp` template type, and never accepts EmailJS credentials or caller-supplied service/template IDs. Both `/api/internal/email` and `/api/internal/evaluate` require the same `INTERNAL_SERVICE_SECRET` (at least 32 characters, configured in both `backend/.env` and `backend-node/.env`) via the `X-Internal-Service-Secret` header; requests fail closed with 503 when the secret is unset and 401 when it does not match. Never expose this secret to the frontend.
+
 ## Demo data tools
 
 `backend/scripts/init_db.py` requires `--allow-local-init` and refuses non-local MongoDB hosts; it initializes database models only and creates no account. `backend/scripts/seed_demo.py` requires `--allow-demo-data` and a local-only MongoDB URI. It creates disposable demo records with randomly generated, undisclosed passwords. Do not run these commands against production.

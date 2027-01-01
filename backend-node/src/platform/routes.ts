@@ -2,7 +2,19 @@ import { Router } from 'express';
 import type { RequestHandler } from 'express';
 import type { AuthService } from '../auth/auth-service.js';
 import { requireAuth, requireRole } from '../auth/auth-middleware.js';
-import { provisionInstitutionBodySchema, type ProvisionInstitutionBody } from '../auth/schemas.js';
+import {
+  institutionListQuerySchema,
+  institutionStatusBodySchema,
+  institutionUserParamsSchema,
+  platformUserListQuerySchema,
+  provisionInstitutionBodySchema,
+  userStatusBodySchema,
+  type InstitutionListQuery,
+  type InstitutionStatusBody,
+  type PlatformUserListQuery,
+  type ProvisionInstitutionBody,
+  type UserStatusBody,
+} from '../auth/schemas.js';
 import {
   AcademicService,
   MongooseAcademicRepository,
@@ -71,6 +83,16 @@ export function createPlatformRouter(
     res.locals.validated?.query as EvaluationJobListQuery;
   const getResultQuery = (res: Parameters<RequestHandler>[1]): EvaluationResultListQuery =>
     res.locals.validated?.query as EvaluationResultListQuery;
+  const getInstitutionListQuery = (res: Parameters<RequestHandler>[1]): InstitutionListQuery =>
+    res.locals.validated?.query as InstitutionListQuery;
+  const getInstitutionStatus = (res: Parameters<RequestHandler>[1]): InstitutionStatusBody =>
+    res.locals.validated?.body as InstitutionStatusBody;
+  const getUserListQuery = (res: Parameters<RequestHandler>[1]): PlatformUserListQuery =>
+    res.locals.validated?.query as PlatformUserListQuery;
+  const getUserStatus = (res: Parameters<RequestHandler>[1]): UserStatusBody =>
+    res.locals.validated?.body as UserStatusBody;
+  const getUserId = (res: Parameters<RequestHandler>[1]): string =>
+    (res.locals.validated?.params as { userId: string }).userId;
 
   router.get(
     '/institutions/:institutionId/evaluations/jobs',
@@ -234,6 +256,70 @@ export function createPlatformRouter(
     async (_req, res) => {
       const created = await authService.provisionInstitution(res.locals.authPrincipal!, getInput(res));
       sendSuccess(res, created, 201);
+    },
+  );
+
+  router.get(
+    '/institutions',
+    requireAuth(authService),
+    requireRole('platform_super_admin'),
+    validateRequest({ query: institutionListQuerySchema }),
+    async (_req, res) => {
+      const result = await authService.listInstitutions(res.locals.authPrincipal!, getInstitutionListQuery(res));
+      sendSuccess(res, { institutions: result.items, pagination: result.pagination });
+    },
+  );
+
+  router.patch(
+    '/institutions/:institutionId/status',
+    requireAuth(authService),
+    requireRole('platform_super_admin'),
+    validateRequest({ params: institutionIdParamsSchema, body: institutionStatusBodySchema }),
+    async (_req, res) => {
+      const principal = res.locals.authPrincipal!;
+      const institution = await authService.setInstitutionStatus(
+        principal,
+        getInstitutionId(res),
+        getInstitutionStatus(res).status,
+      );
+      sendSuccess(res, { institution });
+    },
+  );
+
+  router.get(
+    '/users',
+    requireAuth(authService),
+    requireRole('platform_super_admin'),
+    validateRequest({ query: platformUserListQuerySchema }),
+    async (_req, res) => {
+      const result = await authService.listUsers(res.locals.authPrincipal!, getUserListQuery(res));
+      sendSuccess(res, { users: result.items, pagination: result.pagination });
+    },
+  );
+
+  router.patch(
+    '/users/:userId/status',
+    requireAuth(authService),
+    requireRole('platform_super_admin'),
+    validateRequest({ params: institutionUserParamsSchema, body: userStatusBodySchema }),
+    async (_req, res) => {
+      const user = await authService.setPlatformUserStatus(
+        res.locals.authPrincipal!,
+        getUserId(res),
+        getUserStatus(res).status,
+      );
+      sendSuccess(res, { user });
+    },
+  );
+
+  router.post(
+    '/users/:userId/revoke-sessions',
+    requireAuth(authService),
+    requireRole('platform_super_admin'),
+    validateRequest({ params: institutionUserParamsSchema }),
+    async (_req, res) => {
+      await authService.revokeUserSessions(res.locals.authPrincipal!, getUserId(res));
+      sendSuccess(res, { revoked: true });
     },
   );
 

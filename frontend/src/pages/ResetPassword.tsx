@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { api } from '../services/api'
+import { api, getApiErrorMessage } from '../services/api'
 import { KeyRound, Loader2, ArrowLeft } from 'lucide-react'
 import { usePageTitle } from '../hooks/usePageTitle'
 import { useToast } from '../context/ToastContext'
@@ -39,13 +39,13 @@ export default function ResetPassword() {
       await api.post('/api/auth/reset-password', {
         email,
         otp,
-        new_password: newPassword,
+        newPassword,
       })
       setSuccess(true)
       showSuccess('Password reset successfully! Redirecting to login...')
       setTimeout(() => navigate('/login'), 2000)
     } catch (err: any) {
-      const msg = err.response?.data?.detail || 'Failed to reset password. Please verify the OTP and try again.'
+      const msg = getApiErrorMessage(err, 'Failed to reset password. Please verify the OTP and try again.')
       setError(msg)
       showError(msg)
     } finally {

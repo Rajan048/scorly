@@ -114,16 +114,21 @@ It launches the backend and frontend in separate windows automatically.
 ---
 
 ## API Documentation
-FastAPI automatically generates OpenAPI docs. Visit:
-- **Swagger UI** – `http://localhost:8000/docs`
-- **ReDoc** – `http://localhost:8000/redoc`
+Node.js is the primary business API; FastAPI remains the internal AI service.
 
-Key endpoints include:
+- **Node API base** – `http://localhost:8001`
+- **FastAPI AI/OpenAPI docs** – `http://localhost:8000/docs`
+
+Primary Node endpoints include:
 - `POST /api/auth/login`
-- `GET /api/admin/metrics`
-- `POST /api/teacher/upload-question-paper`
-- `POST /api/teacher/upload-answer-sheets`
-- `GET /api/teacher/evaluation/{eval_id}`
+- `GET /api/auth/me`
+- `GET /api/academic/subjects`
+- `GET /api/academic/question-papers`
+- `POST /api/academic/question-papers/import`
+- `POST /api/answer-sheets`
+- `POST /api/evaluations`
+- `GET /api/analytics/teachers/me`
+- `GET /api/analytics/institution/summary`
 
 ---
 

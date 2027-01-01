@@ -77,7 +77,9 @@ export class MemoryEvaluationRepository implements EvaluationRepository {
   ): Promise<{ job: EvaluationJobRecord; created: boolean }> {
     if (input.idempotencyKey) {
       const existingByKey = [...this.jobs.values()].find((j) =>
-        j.institutionId === scope.institutionId && j.idempotencyKey === input.idempotencyKey,
+        j.institutionId === scope.institutionId
+        && j.teacherId === context.teacherId
+        && j.idempotencyKey === input.idempotencyKey,
       );
       if (existingByKey) {
         if (existingByKey.answerSheetId !== context.answerSheetId) {
@@ -119,11 +121,23 @@ export class MemoryEvaluationRepository implements EvaluationRepository {
     return { job, created: true };
   }
 
-  async claimJobForProcessing(jobId: string, allowProcessingRecovery = false): Promise<EvaluationJobRecord | null> {
-    const job = this.jobs.get(jobId);
+  async claimJobForProcessing(input: {
+    jobId: string;
+    allowProcessingRecovery?: boolean;
+    leaseOwner: string;
+    leaseDurationMs: number;
+  }): Promise<EvaluationJobRecord | null> {
+    const job = this.jobs.get(input.jobId);
     if (!job) return null;
-    const allowed = allowProcessingRecovery ? ['pending', 'processing'] : ['pending'];
+    const allowed = input.allowProcessingRecovery ? ['pending', 'processing'] : ['pending'];
     if (!allowed.includes(job.status) || job.attemptCount >= job.maxAttempts) {
+      return null;
+    }
+    if (job.status === 'processing' && !input.allowProcessingRecovery) {
+      if (job.leaseExpiresAt && job.leaseExpiresAt.getTime() > Date.now()) return null;
+    }
+    if (job.status === 'processing' && input.allowProcessingRecovery
+      && job.leaseExpiresAt && job.leaseExpiresAt.getTime() > Date.now()) {
       return null;
     }
     const updated: EvaluationJobRecord = {
@@ -131,9 +145,11 @@ export class MemoryEvaluationRepository implements EvaluationRepository {
       status: 'processing',
       attemptCount: job.attemptCount + 1,
       startedAt: new Date(),
+      leaseOwner: input.leaseOwner,
+      leaseExpiresAt: new Date(Date.now() + input.leaseDurationMs),
       updatedAt: new Date(),
     };
-    this.jobs.set(jobId, updated);
+    this.jobs.set(input.jobId, updated);
     const sheet = this.sheetRepo.sheets.get(job.answerSheetId);
     if (sheet) {
       sheet.submissionStatus = 'processing';
@@ -150,7 +166,16 @@ export class MemoryEvaluationRepository implements EvaluationRepository {
     maxTotalMarks: number;
     attemptCount: number;
     durationMs: number;
+    leaseOwner?: string | null;
   }): Promise<EvaluationResultRecord> {
+    const jobBefore = this.jobs.get(input.jobId);
+    if (jobBefore?.status === 'processing'
+      && jobBefore.leaseOwner
+      && input.leaseOwner
+      && jobBefore.leaseOwner !== input.leaseOwner) {
+      throw Object.assign(new Error('Evaluation lease lost'), { code: 'EVALUATION_LEASE_LOST' });
+    }
+
     const existing = [...this.results.values()].find((r) =>
       r.institutionId === input.context.institutionId && r.answerSheetId === input.context.answerSheetId,
     );
@@ -179,6 +204,21 @@ export class MemoryEvaluationRepository implements EvaluationRepository {
         updatedAt: now,
       };
       this.results.set(result.id, result);
+    } else {
+      const now = new Date();
+      result = {
+        ...result,
+        questionResults: input.questionResults,
+        totalMarksObtained: input.totalMarksObtained,
+        maxTotalMarks: input.maxTotalMarks,
+        processingMetadata: {
+          attemptCount: input.attemptCount,
+          durationMs: input.durationMs,
+          evaluatedAt: now,
+        },
+        updatedAt: now,
+      };
+      this.results.set(result.id, result);
     }
 
     const job = this.jobs.get(input.jobId);
@@ -187,6 +227,8 @@ export class MemoryEvaluationRepository implements EvaluationRepository {
         ...job,
         status: 'completed',
         completedAt: new Date(),
+        leaseOwner: null,
+        leaseExpiresAt: null,
         lastErrorCode: null,
         lastErrorMessage: null,
         updatedAt: new Date(),
@@ -235,7 +277,11 @@ export class MemoryEvaluationRepository implements EvaluationRepository {
   }
 
   async listRecoverableJobs(): Promise<EvaluationJobRecord[]> {
-    return [...this.jobs.values()].filter((j) => ['pending', 'processing'].includes(j.status));
+    return [...this.jobs.values()].filter((j) => {
+      if (j.status === 'pending') return true;
+      if (j.status !== 'processing') return false;
+      return !j.leaseExpiresAt || j.leaseExpiresAt.getTime() <= Date.now();
+    });
   }
 
   async listJobs(scope: EvaluationScope, filter: EvaluationJobListFilter = {}): Promise<EvaluationJobRecord[]> {

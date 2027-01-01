@@ -36,8 +36,6 @@ export interface AnswerSheetCreateInput {
 export interface AnswerSheetUpdateInput {
   studentName?: string;
   studentRoll?: string | null;
-  submissionStatus?: SubmissionStatus;
-  processingError?: string | null;
 }
 
 export interface AnswerSheetListFilter {

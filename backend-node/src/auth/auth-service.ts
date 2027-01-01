@@ -2,16 +2,26 @@ import { randomBytes } from 'node:crypto';
 import { config } from '../config/env.js';
 import { AppError } from '../middleware/app-error.js';
 import { issueAccessToken, verifyAccessToken } from '../lib/jwt.js';
+import { MongooseOtpRepository } from './mongoose-otp-repository.js';
+import { OtpService } from './otp-service.js';
 import { BcryptPasswordService } from './password.js';
 import { isDuplicateKeyError } from './mongoose-auth-repository.js';
+import { mongooseTransactionRunner } from './transaction.js';
 import type {
   AuthPrincipal,
   AuthRepository,
   AuthUser,
+  InstitutionListView,
   NewInstitutionAdmin,
+  PaginatedResult,
+  PaginationInput,
   PasswordService,
   PublicUser,
+  TransactionRunner,
+  UserManagementView,
+  UserStatus,
 } from './types.js';
+import type { InstitutionStatus } from '../models/institution.js';
 
 export class AuthService {
   private readonly dummyPasswordHash: Promise<string>;
@@ -19,6 +29,8 @@ export class AuthService {
   constructor(
     private readonly repository: AuthRepository,
     private readonly passwords: PasswordService = new BcryptPasswordService(),
+    private readonly otpService: OtpService = new OtpService(new MongooseOtpRepository()),
+    private readonly transaction: TransactionRunner = mongooseTransactionRunner,
   ) {
     // Start the dummy hash during service setup so the first unknown-email login
     // does not incur a one-off timing difference from a known-email login.
@@ -101,7 +113,7 @@ export class AuthService {
     input: { name: string; email: string; password: string },
   ): Promise<PublicUser> {
     if (principal.role !== 'institution_admin' || !principal.institutionId) {
-      throw new AppError(403, 'FORBIDDEN', 'Insufficient permissions');
+      throw forbidden();
     }
 
     const email = normalizeEmail(input.email);
@@ -122,10 +134,10 @@ export class AuthService {
 
   async getInstitutionUser(principal: AuthPrincipal, userId: string): Promise<PublicUser> {
     if (principal.role !== 'institution_admin' || !principal.institutionId) {
-      throw new AppError(403, 'FORBIDDEN', 'Insufficient permissions');
+      throw forbidden();
     }
     const user = await this.repository.findInstitutionUserById(userId, principal.institutionId);
-    if (!user) throw new AppError(404, 'USER_NOT_FOUND', 'User not found');
+    if (!user) throw userNotFound();
     return toPublicUser(user);
   }
 
@@ -137,7 +149,7 @@ export class AuthService {
     },
   ): Promise<{ institutionId: string; admin: PublicUser }> {
     if (principal.role !== 'platform_super_admin') {
-      throw new AppError(403, 'FORBIDDEN', 'Insufficient permissions');
+      throw forbidden();
     }
 
     const admin: NewInstitutionAdmin = {
@@ -159,6 +171,147 @@ export class AuthService {
     }
   }
 
+  async changePassword(principal: AuthPrincipal, currentPassword: string, newPassword: string): Promise<void> {
+    const dummyHash = await this.dummyPasswordHash;
+    const user = await this.repository.findByEmail(principal.email);
+    const matches = await this.passwords.verify(currentPassword, user?.passwordHash ?? dummyHash);
+
+    if (!user || user.id !== principal.userId || user.status !== 'active' || !matches) {
+      throw new AppError(400, 'INVALID_CURRENT_PASSWORD', 'Current password is incorrect');
+    }
+    if (user.institutionId && !await this.repository.isInstitutionActive(user.institutionId)) {
+      throw unauthorized();
+    }
+
+    const passwordHash = await this.passwords.hash(newPassword);
+    const updated = await this.repository.changePasswordWithTokenInvalidation(
+      user.id,
+      principal.tokenVersion,
+      passwordHash,
+    );
+    if (!updated) throw unauthorized();
+  }
+
+  /** Always performs the same checks; the route returns a generic response regardless of outcome. */
+  async forgotPassword(email: string): Promise<void> {
+    const cleanEmail = normalizeEmail(email);
+    // Enforce resend limits independent of account existence.
+    await this.otpService.checkResendLimit(cleanEmail);
+    // Equalize OTP derivation work for unknown or ineligible accounts.
+    this.otpService.generateHashedOtp();
+
+    const user = await this.repository.findByEmail(cleanEmail);
+    if (
+      user
+      && user.status === 'active'
+      && (!user.institutionId || await this.repository.isInstitutionActive(user.institutionId))
+    ) {
+      await this.otpService.issue(cleanEmail);
+    }
+  }
+
+  async verifyOtp(email: string, otp: string): Promise<void> {
+    await this.otpService.verify(normalizeEmail(email), otp);
+  }
+
+  async resetPassword(input: { email: string; otp: string; newPassword: string }): Promise<void> {
+    const cleanEmail = normalizeEmail(input.email);
+    const passwordHash = await this.passwords.hash(input.newPassword);
+
+    await this.transaction(async (session) => {
+      await this.otpService.verify(cleanEmail, input.otp, { consume: true, session });
+      const user = await this.repository.findByEmail(cleanEmail);
+      if (user?.institutionId && !await this.repository.isInstitutionActive(user.institutionId)) {
+        throw invalidOtp();
+      }
+      const updated = await this.repository.updatePasswordAndBumpTokenVersion(cleanEmail, passwordHash, session);
+      if (!updated) throw invalidOtp();
+    });
+  }
+
+  async listInstitutionTeachers(
+    principal: AuthPrincipal,
+    input: PaginationInput,
+  ): Promise<PaginatedResult<UserManagementView>> {
+    const institutionId = this.requireInstitutionAdmin(principal);
+    return this.repository.listInstitutionTeachers(institutionId, input);
+  }
+
+  async setInstitutionUserStatus(
+    principal: AuthPrincipal,
+    userId: string,
+    status: UserStatus,
+  ): Promise<UserManagementView> {
+    const institutionId = this.requireInstitutionAdmin(principal);
+    if (userId === principal.userId) {
+      throw new AppError(400, 'INVALID_STATUS_UPDATE', 'Administrators cannot change their own status');
+    }
+    const updated = await this.repository.setInstitutionUserStatus(userId, institutionId, status);
+    if (!updated) throw userNotFound();
+    return updated;
+  }
+
+  async revokeInstitutionUserSessions(principal: AuthPrincipal, userId: string): Promise<void> {
+    const institutionId = this.requireInstitutionAdmin(principal);
+    if (userId === principal.userId) {
+      throw new AppError(400, 'INVALID_STATUS_UPDATE', 'Administrators cannot revoke their own sessions');
+    }
+    const result = await this.repository.revokeInstitutionUserSessions(userId, institutionId);
+    if (result !== 'updated') throw userNotFound();
+  }
+
+  async listInstitutions(principal: AuthPrincipal, input: PaginationInput): Promise<PaginatedResult<InstitutionListView>> {
+    this.requirePlatformAdmin(principal);
+    return this.repository.listInstitutions(input);
+  }
+
+  async setInstitutionStatus(
+    principal: AuthPrincipal,
+    institutionId: string,
+    status: InstitutionStatus,
+  ): Promise<InstitutionListView> {
+    this.requirePlatformAdmin(principal);
+    const updated = await this.repository.setInstitutionStatus(institutionId, status);
+    if (!updated) throw institutionNotFound();
+    return updated;
+  }
+
+  async listUsers(principal: AuthPrincipal, input: PaginationInput): Promise<PaginatedResult<UserManagementView>> {
+    this.requirePlatformAdmin(principal);
+    return this.repository.listUsers(input);
+  }
+
+  async setPlatformUserStatus(
+    principal: AuthPrincipal,
+    userId: string,
+    status: UserStatus,
+  ): Promise<UserManagementView> {
+    this.requirePlatformAdmin(principal);
+    if (userId === principal.userId) {
+      throw new AppError(400, 'INVALID_STATUS_UPDATE', 'Administrators cannot change their own status');
+    }
+    const updated = await this.repository.setPlatformUserStatus(userId, status);
+    if (!updated) throw userNotFound();
+    return updated;
+  }
+
+  async revokeUserSessions(principal: AuthPrincipal, userId: string): Promise<void> {
+    this.requirePlatformAdmin(principal);
+    if (userId === principal.userId) {
+      throw new AppError(400, 'INVALID_STATUS_UPDATE', 'Administrators cannot revoke their own sessions');
+    }
+    const result = await this.repository.revokeUserSessions(userId);
+    if (result !== 'updated') throw userNotFound();
+  }
+
+  private requireInstitutionAdmin(principal: AuthPrincipal): string {
+    if (principal.role !== 'institution_admin' || !principal.institutionId) throw forbidden();
+    return principal.institutionId;
+  }
+
+  private requirePlatformAdmin(principal: AuthPrincipal): void {
+    if (principal.role !== 'platform_super_admin') throw forbidden();
+  }
 }
 
 export function toPublicUser(user: AuthUser): PublicUser {
@@ -179,6 +332,22 @@ function unauthorized(): AppError {
   return new AppError(401, 'UNAUTHENTICATED', 'Authentication required');
 }
 
+function forbidden(): AppError {
+  return new AppError(403, 'FORBIDDEN', 'Insufficient permissions');
+}
+
+function userNotFound(): AppError {
+  return new AppError(404, 'USER_NOT_FOUND', 'User not found');
+}
+
+function institutionNotFound(): AppError {
+  return new AppError(404, 'INSTITUTION_NOT_FOUND', 'Institution not found');
+}
+
 function registrationFailed(): AppError {
   return new AppError(400, 'REGISTRATION_FAILED', 'Registration could not be completed');
+}
+
+function invalidOtp(): AppError {
+  return new AppError(400, 'INVALID_OR_EXPIRED_OTP', 'Invalid or expired OTP');
 }

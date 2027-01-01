@@ -27,6 +27,7 @@ async function setup(maxAttempts = 3) {
   const academicRepo = new MemoryAcademicRepository();
   const sheetRepo = new MemoryAnswerSheetRepository(academicRepo);
   const evalRepo = new MemoryEvaluationRepository(academicRepo, sheetRepo);
+  sheetRepo.evaluationRepository = evalRepo;
   const storage = new MockDocumentStorageProvider();
   const aiClient = new MockFastApiClient();
   const passwords = new FakePasswordService();
@@ -148,11 +149,36 @@ async function setup(maxAttempts = 3) {
     studentRoll: 'ROLL-EMPTY',
     storage: stored,
   });
+  const stored2 = await storage.upload({
+    file: {
+      buffer: PDF_BYTES,
+      originalFilename: 'student2.pdf',
+      safeFilename: 'student2_def.pdf',
+      format: 'pdf',
+      mimeType: 'application/pdf',
+      bytes: PDF_BYTES.length,
+      sha256: 'b'.repeat(64),
+    },
+    institutionId: instAId,
+    questionPaperId: paperA.id,
+  });
+  const sheet2 = await sheetRepo.create(
+    { institutionId: instAId, actorId: teacherA2.id, role: 'teacher' },
+    {
+      examId: examA.id,
+      questionPaperId: paperA.id,
+      subjectId: subjectA.id,
+      studentName: 'Beta Student',
+      studentRoll: 'ROLL-2',
+      storage: stored2,
+    },
+  );
 
   return {
     app,
     evalRepo,
     sheetRepo,
+    storage,
     aiClient,
     evaluationService,
     instAId,
@@ -166,6 +192,7 @@ async function setup(maxAttempts = 3) {
     q1,
     q2,
     sheet1,
+    sheet2,
     emptyPaperSheet,
   };
 }
@@ -339,6 +366,8 @@ test('interrupted pending/processing jobs recover cleanly on startup without dup
     maxAttempts: 3,
     lastErrorCode: null,
     lastErrorMessage: null,
+    leaseOwner: null,
+    leaseExpiresAt: null,
     startedAt: now,
     completedAt: null,
     createdAt: now,
@@ -508,4 +537,230 @@ test('EvaluationJobModel and EvaluationResultModel enforce tenant isolation and 
     processingMetadata: { attemptCount: 1, durationMs: 10, evaluatedAt: new Date() },
   });
   await assert.rejects(missingTenantResult.validate(), /institutionId/);
+});
+
+test('idempotency keys are scoped by institution and teacher, preventing cross-teacher job reuse', async () => {
+  const { app, evalRepo, evaluationService, adminA, adminB, teacherA1, teacherA2, sheet1, sheet2 } = await setup();
+  const adminAToken = await loginToken(app, adminA.email);
+  const adminBToken = await loginToken(app, adminB.email);
+  const teacher1Token = await loginToken(app, teacherA1.email);
+  const teacher2Token = await loginToken(app, teacherA2.email);
+
+  // Teacher 2 claims the key for their own sheet first
+  const teacher2Submit = await request(app)
+    .post('/api/evaluations')
+    .set('Authorization', `Bearer ${teacher2Token}`)
+    .send({ answerSheetId: sheet2.id, idempotencyKey: 'shared-key' });
+  assert.equal(teacher2Submit.status, 202);
+  const teacher2JobId = teacher2Submit.body.data.job.id as string;
+  await evaluationService.waitForIdle();
+
+  // Teacher 1 can use the same key for their own sheet in the same institution
+  const teacher1Submit = await request(app)
+    .post('/api/evaluations')
+    .set('Authorization', `Bearer ${teacher1Token}`)
+    .send({ answerSheetId: sheet1.id, idempotencyKey: 'shared-key' });
+  assert.equal(teacher1Submit.status, 202);
+  assert.equal(teacher1Submit.body.data.reused, false);
+  const teacher1JobId = teacher1Submit.body.data.job.id as string;
+  assert.notEqual(teacher1JobId, teacher2JobId);
+  assert.equal(teacher1Submit.body.data.job.teacherId, teacherA1.id);
+  await evaluationService.waitForIdle();
+
+  // Admin reuse resolves to the owner of the answer sheet, never across teachers
+  const adminReuseSheet1 = await request(app)
+    .post('/api/evaluations')
+    .set('Authorization', `Bearer ${adminAToken}`)
+    .send({ answerSheetId: sheet1.id, idempotencyKey: 'shared-key' });
+  assert.equal(adminReuseSheet1.status, 200);
+  assert.equal(adminReuseSheet1.body.data.job.id, teacher1JobId);
+  const adminReuseSheet2 = await request(app)
+    .post('/api/evaluations')
+    .set('Authorization', `Bearer ${adminAToken}`)
+    .send({ answerSheetId: sheet2.id, idempotencyKey: 'shared-key' });
+  assert.equal(adminReuseSheet2.status, 200);
+  assert.equal(adminReuseSheet2.body.data.job.id, teacher2JobId);
+
+  // Cross-institution isolation is preserved
+  assert.equal((await request(app).get(`/api/evaluations/jobs/${teacher1JobId}`).set('Authorization', `Bearer ${adminBToken}`)).status, 404);
+  assert.equal((await request(app).get(`/api/evaluations/jobs/${teacher2JobId}`).set('Authorization', `Bearer ${adminBToken}`)).status, 404);
+  assert.equal(evalRepo.jobs.size, 2);
+
+  const instBContext = {
+    institutionId: adminB.institutionId!,
+    answerSheetId: new Types.ObjectId().toString(),
+    examId: new Types.ObjectId().toString(),
+    questionPaperId: new Types.ObjectId().toString(),
+    teacherId: new Types.ObjectId().toString(),
+    studentName: 'Beta Student',
+    studentRoll: null,
+    storage: { publicId: 'beta/public', resourceType: 'raw', deliveryType: 'authenticated' as const, format: 'pdf' },
+    questions: [],
+  };
+  const instBResult = await evalRepo.createOrReuseJob(
+    { institutionId: adminB.institutionId!, actorId: teacherA2.id, role: 'institution_admin' },
+    instBContext,
+    { idempotencyKey: 'shared-key', maxAttempts: 3 },
+  );
+  assert.equal(instBResult.created, true);
+  assert.notEqual(instBResult.job.id, teacher1JobId);
+  assert.notEqual(instBResult.job.id, teacher2JobId);
+});
+
+test('answer sheet deletion cleans dependent jobs and results, but is blocked during processing', async () => {
+  const { app, evalRepo, sheetRepo, storage, aiClient, evaluationService, adminA, teacherA1, sheet1 } = await setup();
+  const adminToken = await loginToken(app, adminA.email);
+  const teacherToken = await loginToken(app, teacherA1.email);
+
+  let releaseGate: (() => void) | undefined;
+  aiClient.gate = new Promise<void>((resolve) => { releaseGate = resolve; });
+
+  const submitRes = await request(app)
+    .post('/api/evaluations')
+    .set('Authorization', `Bearer ${teacherToken}`)
+    .send({ answerSheetId: sheet1.id });
+  assert.equal(submitRes.status, 202);
+  for (let attempt = 0; attempt < 50 && aiClient.calls.length === 0; attempt += 1) {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+  assert.equal(aiClient.calls.length, 1);
+
+  const blockedDelete = await request(app)
+    .delete(`/api/answer-sheets/${sheet1.id}`)
+    .set('Authorization', `Bearer ${adminToken}`);
+  assert.equal(blockedDelete.status, 409);
+  assert.equal(blockedDelete.body.error.code, 'ANSWER_SHEET_PROCESSING');
+  assert.equal(sheetRepo.sheets.has(sheet1.id), true);
+  assert.equal(evalRepo.jobs.size, 1);
+  assert.equal(evalRepo.jobs.get(submitRes.body.data.job.id)?.status, 'processing');
+  assert.equal(storage.stored.has(sheet1.storage.publicId), true);
+
+  releaseGate!();
+  await evaluationService.waitForIdle();
+  assert.equal(evalRepo.jobs.get(submitRes.body.data.job.id)?.status, 'completed');
+  assert.equal(evalRepo.results.size, 1);
+
+  const deleteRes = await request(app)
+    .delete(`/api/answer-sheets/${sheet1.id}`)
+    .set('Authorization', `Bearer ${adminToken}`);
+  assert.equal(deleteRes.status, 200);
+  assert.equal(deleteRes.body.data.deleted, true);
+  assert.equal(deleteRes.body.data.storageDeleted, true);
+  assert.equal(sheetRepo.sheets.has(sheet1.id), false);
+  assert.equal(evalRepo.jobs.size, 0);
+  assert.equal(evalRepo.results.size, 0);
+  assert.equal(storage.stored.has(sheet1.storage.publicId), false);
+  assert.ok(storage.deletedPublicIds.includes(sheet1.storage.publicId));
+});
+
+test('atomic lease claiming prevents concurrent workers from stealing active leases and recovers expired ones', async () => {
+  const { evalRepo, aiClient, storage, instAId, sheet1 } = await setup(3);
+  const workerA = new EvaluationService(evalRepo, storage, aiClient, 3, { workerId: 'worker-A', leaseDurationMs: 60_000 });
+  const workerB = new EvaluationService(evalRepo, storage, aiClient, 3, { workerId: 'worker-B', leaseDurationMs: 60_000 });
+  const scope = { institutionId: instAId, actorId: sheet1.teacherId, role: 'institution_admin' as const };
+  const context = (await evalRepo.loadEvaluationContext(scope, sheet1.id))!;
+  const { job } = await evalRepo.createOrReuseJob(scope, context, { idempotencyKey: null, maxAttempts: 3 });
+
+  const claims = await Promise.all([
+    evalRepo.claimJobForProcessing({ jobId: job.id, leaseOwner: 'worker-A', leaseDurationMs: 60_000 }),
+    evalRepo.claimJobForProcessing({ jobId: job.id, leaseOwner: 'worker-B', leaseDurationMs: 60_000 }),
+  ]);
+  const winners = claims.filter((claim) => claim !== null);
+  assert.equal(winners.length, 1);
+  const winner = winners[0]!;
+  const loser = winner.leaseOwner === 'worker-A' ? 'worker-B' : 'worker-A';
+
+  // Recovery on another process skips a job with an active lease
+  assert.equal(await workerB.recoverInterruptedJobs(), 0);
+  assert.equal(evalRepo.jobs.get(job.id)?.leaseOwner, winner.leaseOwner);
+
+  // A stale worker cannot persist a result after losing its lease
+  await assert.rejects(
+    evalRepo.completeJobAndPersistResult({
+      jobId: job.id,
+      context,
+      questionResults: [],
+      totalMarksObtained: 0,
+      maxTotalMarks: 10,
+      attemptCount: 1,
+      durationMs: 1,
+      leaseOwner: loser,
+    }),
+    (err: unknown) => err instanceof Error && 'code' in err && (err as { code?: string }).code === 'EVALUATION_LEASE_LOST',
+  );
+  assert.equal(evalRepo.results.size, 0);
+
+  // Once the lease expires, another worker recovers and completes the job
+  const stale = evalRepo.jobs.get(job.id)!;
+  evalRepo.jobs.set(job.id, { ...stale, leaseExpiresAt: new Date(Date.now() - 1000) });
+  assert.equal(await workerB.recoverInterruptedJobs(), 1);
+  await workerB.waitForIdle();
+  const recovered = evalRepo.jobs.get(job.id)!;
+  assert.equal(recovered.status, 'completed');
+  assert.equal(recovered.attemptCount, 2);
+  assert.equal(recovered.leaseOwner, null);
+  assert.equal(recovered.leaseExpiresAt, null);
+  assert.equal(evalRepo.results.size, 1);
+});
+
+test('retry persistence refreshes the existing result idempotently', async () => {
+  const { evalRepo, sheet1, q1, q2 } = await setup(3);
+  const scope = { institutionId: sheet1.institutionId, actorId: sheet1.teacherId, role: 'institution_admin' as const };
+  const context = (await evalRepo.loadEvaluationContext(scope, sheet1.id))!;
+  const { job } = await evalRepo.createOrReuseJob(scope, context, { idempotencyKey: null, maxAttempts: 3 });
+  const firstClaim = (await evalRepo.claimJobForProcessing({
+    jobId: job.id,
+    leaseOwner: 'worker-A',
+    leaseDurationMs: 60_000,
+  }))!;
+  const firstResult = await evalRepo.completeJobAndPersistResult({
+    jobId: job.id,
+    context,
+    questionResults: [
+      { questionId: q1.id, order: 1, maxMarks: 5, marksObtained: 2, similarityScore: 0.4, extractedAnswer: 'partial' },
+      { questionId: q2.id, order: 2, maxMarks: 5, marksObtained: 3, similarityScore: 0.6, extractedAnswer: 'partial' },
+    ],
+    totalMarksObtained: 5,
+    maxTotalMarks: 10,
+    attemptCount: firstClaim.attemptCount,
+    durationMs: 10,
+    leaseOwner: firstClaim.leaseOwner,
+  });
+
+  const afterFirst = evalRepo.jobs.get(job.id)!;
+  evalRepo.jobs.set(job.id, {
+    ...afterFirst,
+    status: 'processing',
+    completedAt: null,
+    leaseExpiresAt: new Date(Date.now() - 1000),
+  });
+  const secondClaim = (await evalRepo.claimJobForProcessing({
+    jobId: job.id,
+    allowProcessingRecovery: true,
+    leaseOwner: 'worker-B',
+    leaseDurationMs: 60_000,
+  }))!;
+  assert.equal(secondClaim.attemptCount, 2);
+
+  const secondResult = await evalRepo.completeJobAndPersistResult({
+    jobId: job.id,
+    context,
+    questionResults: [
+      { questionId: q1.id, order: 1, maxMarks: 5, marksObtained: 5, similarityScore: 1, extractedAnswer: 'full' },
+      { questionId: q2.id, order: 2, maxMarks: 5, marksObtained: 5, similarityScore: 1, extractedAnswer: 'full' },
+    ],
+    totalMarksObtained: 10,
+    maxTotalMarks: 10,
+    attemptCount: secondClaim.attemptCount,
+    durationMs: 20,
+    leaseOwner: secondClaim.leaseOwner,
+  });
+
+  assert.equal(evalRepo.results.size, 1);
+  assert.equal(secondResult.id, firstResult.id);
+  assert.equal(secondResult.totalMarksObtained, 10);
+  assert.equal(secondResult.questionResults[0]?.marksObtained, 5);
+  assert.equal(secondResult.processingMetadata.attemptCount, 2);
+  assert.equal(secondResult.processingMetadata.durationMs, 20);
+  assert.equal([...evalRepo.results.values()][0]?.totalMarksObtained, 10);
 });

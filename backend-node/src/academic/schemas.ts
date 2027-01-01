@@ -33,7 +33,7 @@ export const subjectUpdateSchema = nonEmptyUpdate(z.object({
 }).strict());
 
 const dateSchema = z.string().datetime({ offset: true }).transform((value) => new Date(value));
-const marksSchema = z.number().finite().positive().max(100000)
+export const marksSchema = z.number().finite().positive().max(100000)
   .refine((value) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-8, 'Marks may have at most two decimal places')
   .transform((value) => Math.round(value * 100) / 100);
 const optionsSchema = z.array(z.string().trim().min(1).max(500)).max(20);
