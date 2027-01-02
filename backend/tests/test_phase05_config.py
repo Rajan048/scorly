@@ -190,6 +190,10 @@ def test_smtp_environment_is_ignored_and_not_used_for_email_delivery(monkeypatch
     assert not hasattr(current, "SMTP_HOST")
     assert not hasattr(current, "SMTP_USER")
     assert not hasattr(current, "SMTP_PASSWORD")
+    monkeypatch.setattr(email_service.settings, "EMAILJS_SERVICE_ID", "")
+    monkeypatch.setattr(email_service.settings, "EMAILJS_PUBLIC_KEY", "")
+    monkeypatch.setattr(email_service.settings, "EMAILJS_PRIVATE_KEY", "")
+    monkeypatch.setattr(email_service.settings, "EMAILJS_TEMPLATE_TRANSACTIONAL", "")
     assert not email_service.emailjs_is_configured("password_reset_otp")
 
 
@@ -198,7 +202,7 @@ def _configure_emailjs(monkeypatch):
         "EMAILJS_SERVICE_ID": "service_test",
         "EMAILJS_PUBLIC_KEY": "public_test",
         "EMAILJS_PRIVATE_KEY": "private_test_only",
-        "EMAILJS_TEMPLATE_PASSWORD_RESET_OTP": "template_reset",
+        "EMAILJS_TEMPLATE_TRANSACTIONAL": "template_universal",
         "EMAILJS_TIMEOUT_SECONDS": 1.0,
     }
     for name, value in values.items():
@@ -243,7 +247,15 @@ def test_emailjs_success_uses_private_server_payload_without_leaking_it(monkeypa
     assert captured["url"] == "https://api.emailjs.com/api/v1.0/email/send"
     assert captured["payload"]["user_id"] == "public_test"
     assert captured["payload"]["accessToken"] == "private_test_only"
+    assert captured["payload"]["template_id"] == "template_universal"
+    assert captured["payload"]["template_params"]["to_email"] == "user@example.org"
+    assert captured["payload"]["template_params"]["subject"] == "Scorely Password Reset"
     assert captured["payload"]["template_params"]["otp"] == "123456"
+    assert captured["payload"]["template_params"]["show_otp"] is True
+    assert captured["payload"]["template_params"]["show_verification"] is False
+    assert captured["payload"]["template_params"]["show_invitation"] is False
+    assert captured["payload"]["template_params"]["show_notification"] is False
+    assert captured["payload"]["template_params"]["show_contact"] is False
     assert "private_test_only" not in caplog.text
     assert "123456" not in caplog.text
 

@@ -49,14 +49,11 @@ Configure these backend environment variables; never prefix them with `VITE_`:
 - `EMAILJS_SERVICE_ID`
 - `EMAILJS_PUBLIC_KEY`
 - `EMAILJS_PRIVATE_KEY`
-- `EMAILJS_TEMPLATE_PASSWORD_RESET_OTP`
-- `EMAILJS_TEMPLATE_EMAIL_VERIFICATION`
-- `EMAILJS_TEMPLATE_TEACHER_INVITATION`
-- `EMAILJS_TEMPLATE_INSTITUTIONAL_NOTIFICATION`
-- `EMAILJS_TEMPLATE_CONTACT`
+- `EMAILJS_TEMPLATE_TRANSACTIONAL`
 - `EMAILJS_TIMEOUT_SECONDS` (default 10)
+- `CONTACT_ADMIN_EMAIL` (required for public contact-form delivery)
 
-Templates must accept the relevant parameters. Password reset expects `to_email`, `email`, `otp`, `expires_in_minutes`, and `app_name`. Contact expects `to_email`, `email`, `name`, `subject`, and `message`. Other template helpers pass `to_email`, `email`, `app_name`, and their named verification/invitation/notification fields. Incomplete configuration and non-200/timeout errors fail delivery safely; OTPs are invalidated when delivery fails. Tests mock HTTP responses and do not send email.
+The universal template must accept `to_email`, `subject`, `recipient_name`, `message`, and the conditional variables `otp`, `expiry_minutes`, `show_otp`, `action_url`, `show_verification`, `institution_name`, `show_invitation`, `show_notification`, `sender_name`, `sender_email`, and `show_contact`. Exactly one appropriate `show_*` flag is enabled per operation. Incomplete configuration and non-200/timeout errors fail delivery safely; OTPs are invalidated when delivery fails. Tests mock HTTP responses and do not send email.
 
 The Node.js API sends password-reset mail through FastAPI's `POST /api/internal/email`. This internal endpoint reuses `email_service.py`, allows only the `password_reset_otp` template type, and never accepts EmailJS credentials or caller-supplied service/template IDs. Both `/api/internal/email` and `/api/internal/evaluate` require the same `INTERNAL_SERVICE_SECRET` (at least 32 characters, configured in both `backend/.env` and `backend-node/.env`) via the `X-Internal-Service-Secret` header; requests fail closed with 503 when the secret is unset and 401 when it does not match. Never expose this secret to the frontend.
 

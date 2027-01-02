@@ -1,9 +1,9 @@
 """Authenticated internal EmailJS delivery endpoint for Node.js orchestration."""
 import logging
-from typing import Literal, Union
+from typing import Literal
 
 from fastapi import APIRouter, Header
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictInt, StrictStr, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictBool, StrictInt, StrictStr, field_validator
 
 from app.config import get_settings
 from app.core.email_service import send_email_template
@@ -12,7 +12,7 @@ from app.core.internal_auth import verify_internal_secret
 router = APIRouter(prefix="/internal", tags=["Internal Email"])
 logger = logging.getLogger(__name__)
 
-_MAX_TEMPLATE_PARAMS = 8
+_MAX_TEMPLATE_PARAMS = 20
 _MAX_PARAM_KEY_LENGTH = 64
 _MAX_PARAM_VALUE_LENGTH = 512
 _FORBIDDEN_PARAM_KEYS = frozenset({
@@ -30,15 +30,19 @@ class InternalEmailRequest(BaseModel):
 
     to_email: EmailStr
     template_type: Literal["password_reset_otp"]
-    template_params: dict[str, Union[StrictStr, StrictInt]] = Field(default_factory=dict, max_length=_MAX_TEMPLATE_PARAMS)
+    template_params: dict[str, StrictStr | StrictInt | StrictBool] = Field(default_factory=dict, max_length=_MAX_TEMPLATE_PARAMS)
 
     @field_validator("template_params")
     @classmethod
-    def validate_template_params(cls, value: dict[str, Union[StrictStr, StrictInt]]) -> dict[str, Union[StrictStr, StrictInt]]:
+    def validate_template_params(cls, value: dict[str, StrictStr | StrictInt | StrictBool]) -> dict[str, StrictStr | StrictInt | StrictBool]:
         for key, param_value in value.items():
             if key.strip().lower() in _FORBIDDEN_PARAM_KEYS or len(key) > _MAX_PARAM_KEY_LENGTH:
                 raise ValueError("Invalid template parameter name")
-            if isinstance(param_value, bool) or len(str(param_value)) > _MAX_PARAM_VALUE_LENGTH:
+            if key == "otp" and not isinstance(param_value, str):
+                raise ValueError("OTP must be a string")
+            if key.startswith("show_") and not isinstance(param_value, bool):
+                raise ValueError("Conditional flags must be boolean")
+            if len(str(param_value)) > _MAX_PARAM_VALUE_LENGTH:
                 raise ValueError("Invalid template parameter value")
         return value
 

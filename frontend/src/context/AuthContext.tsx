@@ -1,20 +1,16 @@
-import { createContext, useContext, useState, useEffect, ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { api } from '../services/api'
-
-interface User {
-  id: string
-  name: string
-  email: string
-  role: 'platform_super_admin' | 'institution_admin' | 'teacher'
-  institutionId: string | null
-}
+import { getApiData } from '../services/api'
+import type { User } from '../lib/types'
 
 interface AuthContextType {
   user: User | null
   token: string | null
   loading: boolean
-  login: (email: string, password: string, role?: string) => Promise<User>
+  login: (email: string, password: string) => Promise<User>
   logout: () => Promise<void>
+  clearSession: () => void
+  refreshUser: () => Promise<User | null>
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
@@ -24,67 +20,81 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [token, setToken] = useState<string | null>(localStorage.getItem('token'))
   const [loading, setLoading] = useState(true)
 
+  const clearSession = useCallback(() => {
+    setToken(null)
+    setUser(null)
+    localStorage.removeItem('token')
+    localStorage.removeItem('user')
+    delete api.defaults.headers.common['Authorization']
+  }, [])
+
   useEffect(() => {
     if (!token) {
       setLoading(false)
       return
     }
 
+    let active = true
     api.defaults.headers.common['Authorization'] = `Bearer ${token}`
     const stored = localStorage.getItem('user')
     if (stored) {
       try {
         setUser(JSON.parse(stored) as User)
-        setLoading(false)
-        return
       } catch {
         localStorage.removeItem('user')
       }
     }
 
-    api.get('/api/auth/me').then(({ data: body }) => {
-      const payload = body.data ?? body
-      const current = payload.user as User
+    api.get('/api/auth/me').then((response) => {
+      if (!active) return
+      const current = getApiData<{ user: User }>(response).user
       setUser(current)
       localStorage.setItem('user', JSON.stringify(current))
     }).catch(() => {
-      setToken(null)
-      setUser(null)
-      localStorage.removeItem('token')
-      localStorage.removeItem('user')
-      delete api.defaults.headers.common['Authorization']
-    }).finally(() => setLoading(false))
-  }, [token])
+      if (active) clearSession()
+    }).finally(() => {
+      if (active) setLoading(false)
+    })
 
-  const login = async (email: string, password: string, _role?: string) => {
-    const { data: body } = await api.post('/api/auth/login', { email, password })
-    const payload = body.data ?? body
-    const accessToken = payload.accessToken
-    const userData = payload.user as User
-    setToken(accessToken)
-    setUser(userData)
-    localStorage.setItem('token', accessToken)
-    localStorage.setItem('user', JSON.stringify(userData))
-    api.defaults.headers.common['Authorization'] = `Bearer ${accessToken}`
-    return userData
-  }
+    return () => { active = false }
+  }, [token, clearSession])
 
-  const logout = async () => {
+  const login = useCallback(async (email: string, password: string): Promise<User> => {
+    const response = await api.post('/api/auth/login', { email, password })
+    const payload = getApiData<{ accessToken: string; user: User }>(response)
+    setToken(payload.accessToken)
+    setUser(payload.user)
+    localStorage.setItem('token', payload.accessToken)
+    localStorage.setItem('user', JSON.stringify(payload.user))
+    api.defaults.headers.common['Authorization'] = `Bearer ${payload.accessToken}`
+    return payload.user
+  }, [])
+
+  const logout = useCallback(async () => {
     try {
       await api.post('/api/auth/logout')
     } catch {
       // Local logout remains safe even if the server call fails.
     } finally {
-      setToken(null)
-      setUser(null)
-      localStorage.removeItem('token')
-      localStorage.removeItem('user')
-      delete api.defaults.headers.common['Authorization']
+      clearSession()
     }
-  }
+  }, [clearSession])
+
+  const refreshUser = useCallback(async (): Promise<User | null> => {
+    try {
+      const response = await api.get('/api/auth/me')
+      const current = getApiData<{ user: User }>(response).user
+      setUser(current)
+      localStorage.setItem('user', JSON.stringify(current))
+      return current
+    } catch {
+      clearSession()
+      return null
+    }
+  }, [clearSession])
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, logout }}>
+    <AuthContext.Provider value={{ user, token, loading, login, logout, clearSession, refreshUser }}>
       {children}
     </AuthContext.Provider>
   )

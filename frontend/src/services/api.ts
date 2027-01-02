@@ -29,10 +29,11 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     const isAuthRoute = error.config?.url?.includes('/api/auth/login')
-    if (error.response?.status === 401 && !isAuthRoute) {
+    if (error.response?.status === 401 && !isAuthRoute && !window.location.pathname.startsWith('/login')) {
       localStorage.removeItem('token')
       localStorage.removeItem('user')
-      window.location.href = '/login'
+      delete api.defaults.headers.common['Authorization']
+      window.location.assign('/login?expired=1')
     }
     return Promise.reject(error)
   }

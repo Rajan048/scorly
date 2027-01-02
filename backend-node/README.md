@@ -101,7 +101,7 @@ Password-reset OTPs live in the Node-owned `node_password_reset_otps` collection
 | `BOOTSTRAP_PLATFORM_ADMIN_EMAIL` | CLI only | One-time bootstrap account email; provide only in the bootstrap process environment |
 | `BOOTSTRAP_PLATFORM_ADMIN_PASSWORD` | CLI only | One-time bootstrap password; provide only in the bootstrap process environment |
 
-JWT rotation changes the sole active verification key, so tokens signed with an old key fail verification. The one-time CLI bootstrap reads its email and password only from the process environment; do not persist these values in `.env`, source, or shell history. EmailJS credentials stay exclusively in FastAPI (`EMAILJS_*` in `backend/.env`), including `EMAILJS_TEMPLATE_PASSWORD_RESET_OTP` with Hybrid/Server-side enabled; Node calls `POST /api/internal/email` with the shared internal secret and cannot choose template or service IDs.
+JWT rotation changes the sole active verification key, so tokens signed with an old key fail verification. The one-time CLI bootstrap reads its email and password only from the process environment; do not persist these values in `.env`, source, or shell history. EmailJS credentials stay exclusively in FastAPI (`EMAILJS_*` in `backend/.env`), using `EMAILJS_TEMPLATE_TRANSACTIONAL` for one universal template with Hybrid/Server-side enabled; Node calls `POST /api/internal/email` with the shared internal secret and cannot choose template or service IDs.
 
 ## Institution isolation contract
 

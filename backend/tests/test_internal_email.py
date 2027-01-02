@@ -12,7 +12,7 @@ HEADERS = {"X-Internal-Service-Secret": STRONG_SECRET}
 PAYLOAD = {
     "to_email": "Teacher@Example.ORG",
     "template_type": "password_reset_otp",
-    "template_params": {"otp": "123456", "expires_in_minutes": 10, "app_name": "Scorely"},
+    "template_params": {"otp": "123456", "expiry_minutes": 10, "show_otp": True, "show_verification": False, "show_invitation": False, "show_notification": False, "show_contact": False},
 }
 
 
@@ -35,7 +35,7 @@ def test_internal_email_fails_closed_without_configured_secret(monkeypatch):
         return True
 
     monkeypatch.setattr(internal_email, "send_email_template", fake_send)
-    monkeypatch.delenv("INTERNAL_SERVICE_SECRET", raising=False)
+    monkeypatch.setenv("INTERNAL_SERVICE_SECRET", "")
 
     response = _request()
     assert response.status_code == 503

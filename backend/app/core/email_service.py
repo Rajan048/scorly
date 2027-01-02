@@ -48,26 +48,25 @@ def _otp_matches(otp: str, stored_hash: str) -> bool:
     return hmac.compare_digest(actual, expected)
 
 
-_EMAILJS_TEMPLATES = {
-    "password_reset_otp": "EMAILJS_TEMPLATE_PASSWORD_RESET_OTP",
-    "email_verification": "EMAILJS_TEMPLATE_EMAIL_VERIFICATION",
-    "teacher_invitation": "EMAILJS_TEMPLATE_TEACHER_INVITATION",
-    "institutional_notification": "EMAILJS_TEMPLATE_INSTITUTIONAL_NOTIFICATION",
-    "contact": "EMAILJS_TEMPLATE_CONTACT",
-}
 _EMAILJS_ENDPOINT = "https://api.emailjs.com/api/v1.0/email/send"
+_EMAILJS_TEMPLATE_TYPES = frozenset({
+    "password_reset_otp",
+    "email_verification",
+    "teacher_invitation",
+    "institutional_notification",
+    "contact",
+})
 
 
 def emailjs_is_configured(template_type: str) -> bool:
     """Return true only when server-side EmailJS configuration is complete."""
-    template_setting = _EMAILJS_TEMPLATES.get(template_type)
-    if not template_setting:
+    if template_type not in _EMAILJS_TEMPLATE_TYPES:
         return False
     return all((
         settings.EMAILJS_SERVICE_ID.strip(),
         settings.EMAILJS_PUBLIC_KEY.strip(),
         settings.EMAILJS_PRIVATE_KEY.strip(),
-        getattr(settings, template_setting, "").strip(),
+        settings.EMAILJS_TEMPLATE_TRANSACTIONAL.strip(),
         settings.EMAILJS_TIMEOUT_SECONDS > 0,
     ))
 
@@ -82,10 +81,9 @@ async def send_email_template(
         logger.warning("EmailJS delivery is not configured for template type %s", template_type)
         return False
 
-    template_id = getattr(settings, _EMAILJS_TEMPLATES[template_type])
     payload = {
         "service_id": settings.EMAILJS_SERVICE_ID,
-        "template_id": template_id,
+        "template_id": settings.EMAILJS_TEMPLATE_TRANSACTIONAL,
         "user_id": settings.EMAILJS_PUBLIC_KEY,
         "accessToken": settings.EMAILJS_PRIVATE_KEY,
         "template_params": {
@@ -120,30 +118,75 @@ async def send_otp_email(email: str, otp: str) -> bool:
     return await send_email_template(
         email,
         "password_reset_otp",
-        {"otp": otp, "expires_in_minutes": settings.OTP_EXPIRE_MINUTES, "app_name": settings.APP_NAME},
+        {
+            "subject": "Scorely Password Reset",
+            "recipient_name": "User",
+            "message": "Use the one-time code below to reset your Scorely password.",
+            "otp": otp,
+            "expiry_minutes": settings.OTP_EXPIRE_MINUTES,
+            "show_otp": True,
+            "show_verification": False,
+            "show_invitation": False,
+            "show_notification": False,
+            "show_contact": False,
+        },
     )
 
 
-async def send_email_verification(email: str, verification_code: str) -> bool:
-    """Send an email verification code using its configured EmailJS template."""
+async def send_email_verification(email: str, action_url: str, recipient_name: str = "User") -> bool:
+    """Send an email-verification action link using the universal EmailJS template."""
     return await send_email_template(
         email,
         "email_verification",
-        {"verification_code": verification_code, "app_name": settings.APP_NAME},
+        {
+            "subject": "Verify Your Scorely Email",
+            "recipient_name": recipient_name,
+            "message": "Verify your email address to continue using Scorely.",
+            "action_url": action_url,
+            "show_verification": True,
+            "show_otp": False,
+            "show_invitation": False,
+            "show_notification": False,
+            "show_contact": False,
+        },
     )
 
 
-async def send_teacher_invitation(email: str, invitation_url: str, name: str = "") -> bool:
-    """Send a future teacher invitation using its configured template."""
+async def send_teacher_invitation(email: str, invitation_url: str, name: str = "", institution_name: str = "") -> bool:
+    """Send a teacher invitation using the universal EmailJS template."""
     return await send_email_template(
-        email, "teacher_invitation", {"invitation_url": invitation_url, "name": name, "app_name": settings.APP_NAME}
+        email,
+        "teacher_invitation",
+        {
+            "subject": "You're Invited to Join Scorely",
+            "recipient_name": name or "Teacher",
+            "message": "You have been invited to join Scorely.",
+            "institution_name": institution_name,
+            "action_url": invitation_url,
+            "show_invitation": True,
+            "show_otp": False,
+            "show_verification": False,
+            "show_notification": False,
+            "show_contact": False,
+        },
     )
 
 
-async def send_institutional_notification(email: str, subject: str, message: str) -> bool:
-    """Send a future institutional notification using its configured template."""
+async def send_institutional_notification(email: str, subject: str, message: str, recipient_name: str = "User") -> bool:
+    """Send an institutional notification using the universal EmailJS template."""
     return await send_email_template(
-        email, "institutional_notification", {"subject": subject, "message": message, "app_name": settings.APP_NAME}
+        email,
+        "institutional_notification",
+        {
+            "subject": subject,
+            "recipient_name": recipient_name,
+            "message": message,
+            "show_notification": True,
+            "show_otp": False,
+            "show_verification": False,
+            "show_invitation": False,
+            "show_contact": False,
+        },
     )
 
 

@@ -1,29 +1,41 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, getApiErrorMessage } from '../services/api'
 import { Mail, Loader2, ArrowLeft } from 'lucide-react'
 import { usePageTitle } from '../hooks/usePageTitle'
 import { useToast } from '../context/ToastContext'
 
+const GENERIC_MESSAGE = 'If an account exists for this email, password reset instructions will be sent.'
+const RESEND_COOLDOWN_SECONDS = 60
+const MAX_RESENDS = 5
+
 export default function ForgotPassword() {
   usePageTitle('Forgot Password')
-  const { showSuccess, showError } = useToast()
+  const { showError } = useToast()
 
   const [email, setEmail] = useState('')
   const [sent, setSent] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [cooldown, setCooldown] = useState(0)
+  const [resends, setResends] = useState(0)
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
+  useEffect(() => {
+    if (cooldown <= 0) return
+    const timer = window.setInterval(() => setCooldown((value) => Math.max(0, value - 1)), 1000)
+    return () => window.clearInterval(timer)
+  }, [cooldown])
+
+  const sendOtp = async (isResend = false) => {
     setError('')
     setLoading(true)
     try {
-      await api.post('/api/auth/forgot-password', { email })
+      await api.post('/api/auth/forgot-password', { email: email.trim() })
       setSent(true)
-      showSuccess('Password reset OTP sent to your email!')
+      if (isResend) setResends((value) => value + 1)
+      setCooldown(RESEND_COOLDOWN_SECONDS)
     } catch (err: any) {
-      const msg = getApiErrorMessage(err, 'Failed to send OTP. Please verify your email address and try again.')
+      const msg = getApiErrorMessage(err, 'Unable to send reset instructions right now. Please try again later.')
       setError(msg)
       showError(msg)
     } finally {
@@ -33,25 +45,40 @@ export default function ForgotPassword() {
 
   if (sent) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-100 via-white to-slate-100 px-4">
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4 py-12">
         <div className="w-full max-w-md card text-center">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-green-50 border border-green-200 text-green-600 mb-4 shadow-sm">
-            <Mail size={32} />
+          <div className="inline-flex items-center justify-center w-14 h-14 rounded-full bg-primary-50 border border-primary-100 text-primary-600 mb-4">
+            <Mail size={28} />
           </div>
           <h2 className="font-display text-xl font-semibold text-slate-900">Check your email</h2>
-          <p className="text-slate-500 mt-2">
-            We've sent an OTP to <strong className="text-slate-900">{email}</strong>
-          </p>
-          <Link
-            to="/reset-password"
-            state={{ email }}
-            className="btn-primary mt-6 inline-block"
-          >
-            Enter OTP
-          </Link>
-          <Link to="/login" className="flex items-center justify-center gap-2 mt-4 text-slate-500 hover:text-slate-900 transition">
-            <ArrowLeft size={16} />
-            Back to login
+          <p className="text-sm text-slate-600 mt-2">{GENERIC_MESSAGE}</p>
+          <p className="text-xs text-slate-400 mt-1">OTP codes expire after 10 minutes.</p>
+          <div className="flex flex-col gap-2.5 mt-6">
+            <Link
+              to="/verify-otp"
+              state={{ email }}
+              className="btn-primary w-full"
+            >
+              Verify OTP
+            </Link>
+            <Link to="/reset-password" state={{ email }} className="btn-secondary w-full">
+              I already have an OTP
+            </Link>
+            <button
+              type="button"
+              disabled={loading || cooldown > 0 || resends >= MAX_RESENDS - 1}
+              onClick={() => sendOtp(true)}
+              className="text-sm font-medium text-primary-600 hover:text-primary-700 disabled:text-slate-400 disabled:cursor-not-allowed py-1"
+            >
+              {cooldown > 0
+                ? `Resend available in ${cooldown}s`
+                : resends >= MAX_RESENDS - 1
+                  ? 'Resend limit reached for this request'
+                  : 'Resend OTP'}
+            </button>
+          </div>
+          <Link to="/login" className="flex items-center justify-center gap-2 mt-5 text-sm text-slate-500 hover:text-slate-900">
+            <ArrowLeft size={16} /> Back to login
           </Link>
         </div>
       </div>
@@ -59,46 +86,40 @@ export default function ForgotPassword() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-100 via-white to-slate-100 px-4">
+    <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4 py-12">
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
-          <Link to="/" className="inline-block group transition-transform hover:scale-105 mb-3" title="Go to home">
-            <img src="/logo.jpg" alt="Scorely Logo" className="w-16 h-16 rounded-2xl object-cover mx-auto mb-3 shadow-md border border-slate-100 group-hover:shadow-lg transition-shadow" />
-            <h2 className="font-display text-xl font-bold text-slate-900 group-hover:text-primary-600 transition-colors">Scorely</h2>
+          <Link to="/" className="inline-block">
+            <img src="/logo.jpg" alt="Scorely Logo" className="w-14 h-14 rounded-xl object-cover mx-auto mb-3 border border-slate-200" />
+            <h2 className="font-display text-xl font-bold text-slate-900">Scorely</h2>
           </Link>
-          <h1 className="font-display text-2xl font-bold text-slate-900 mt-2">Forgot Password</h1>
-          <p className="text-slate-500 mt-1">Enter your email to receive OTP</p>
+          <h1 className="font-display text-2xl font-bold text-slate-900 mt-3">Forgot Password</h1>
+          <p className="text-sm text-slate-500 mt-1">Enter your account email to receive a one-time code</p>
         </div>
 
-        <form onSubmit={handleSubmit} className="card space-y-5">
+        <form onSubmit={(event) => { event.preventDefault(); sendOtp() }} className="card space-y-5">
           {error && (
-            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-600 text-sm">
+            <div role="alert" className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-sm">
               {error}
             </div>
           )}
-
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1.5">Email</label>
+            <label htmlFor="forgot-email" className="label-field">Email</label>
             <input
+              id="forgot-email"
               type="email"
+              autoComplete="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(event) => setEmail(event.target.value)}
               className="input-field"
               required
             />
           </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="btn-primary w-full flex items-center justify-center gap-2 py-3"
-          >
-            {loading ? <Loader2 size={20} className="animate-spin" /> : 'Send OTP'}
+          <button type="submit" disabled={loading} className="btn-primary w-full py-3">
+            {loading ? <Loader2 size={18} className="animate-spin" /> : 'Send OTP'}
           </button>
-
-          <Link to="/login" className="flex items-center justify-center gap-2 text-slate-500 hover:text-slate-900 transition">
-            <ArrowLeft size={16} />
-            Back to login
+          <Link to="/login" className="flex items-center justify-center gap-2 text-sm text-slate-500 hover:text-slate-900">
+            <ArrowLeft size={16} /> Back to login
           </Link>
         </form>
       </div>
